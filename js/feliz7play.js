@@ -2,6 +2,7 @@
 registrarCanal({
   numero: 14,
   nome: "Feliz7Play",
+  liveCanal: "UC8PS8EsZsWXOQ1YmlJwCaYw",
   programas: [
     {
     nome: "Feliz7Play",

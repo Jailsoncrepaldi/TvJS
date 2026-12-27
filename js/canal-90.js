@@ -1,6 +1,7 @@
 registrarCanal({
   numero: 90,
   nome: "Canal 90",
+  liveCanal: "UCAmiE11hyW3iPdtQ9clqvtg",
   programas: [
     {
       nome: "Canal 90",

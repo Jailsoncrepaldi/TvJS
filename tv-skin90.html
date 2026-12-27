@@ -233,15 +233,21 @@ body.sem-crt #tela::before{display:none}
 #btnLiga .sinal::after{content:"";position:absolute;left:50%;top:-42%;width:.32cqw;height:62%;
   background:#cfcfd3;transform:translateX(-50%);border-radius:2px}
 /* Barra de baixo, fora do aparelho, como o menu do site */
-#rodape{position:fixed;bottom:max(10px,1.6vh);left:50%;transform:translateX(-50%);z-index:30;
-  display:flex;align-items:center;gap:4px;padding:5px 8px;border-radius:14px;
+#rodape{position:fixed;bottom:4px;left:50%;transform:translateX(-50%);z-index:30;
+  display:flex;align-items:center;gap:2px;padding:1px 6px;border-radius:10px;
   background:linear-gradient(180deg,rgba(16,28,42,.72),rgba(5,9,15,.82));
   border:1px solid rgba(102,204,255,.38);box-shadow:0 8px 24px rgba(0,0,0,.55);
   backdrop-filter:blur(6px);transition:opacity .35s}
-#rodape button{font:inherit;font-size:21px;letter-spacing:.05em;color:#e6f5ff;background:none;
-  border:0;border-radius:9px;padding:2px 12px;cursor:pointer;text-transform:uppercase}
+#rodape button{font:inherit;font-size:16px;line-height:1.1;letter-spacing:.05em;color:#e6f5ff;background:none;
+  border:0;border-radius:7px;padding:1px 8px;cursor:pointer;text-transform:uppercase}
 #rodape button:hover,#rodape button:focus{background:rgba(102,204,255,.16);outline:none}
-#relogio{font-size:23px;color:#e6f5ff;padding:0 8px}
+#linkPadrao{position:fixed;top:14px;left:14px;z-index:40;
+  font:inherit;font-size:22px;letter-spacing:.03em;color:#7dffb0;
+  text-decoration:none;padding:8px 16px;border-radius:10px;
+  background:rgba(5,15,10,.82);
+  border:1px solid rgba(125,255,176,.55)}
+#linkPadrao:hover,#linkPadrao:focus{background:rgba(125,255,176,.22);outline:none}
+#relogio{font-size:17px;line-height:1.1;color:#e6f5ff;padding:0 6px}
 #btnSairTela{display:none}
 body.tela-cheia #btnSairTela{display:block}
 /* OSD verde no canto superior direito, como na referencia */
@@ -323,7 +329,6 @@ body.tv-real #yt.tocando{opacity:1}
     <div id="digitos"></div><div id="avisoCanal"></div>
     <button id="som">Clique para ativar o som</button>
     <nav id="menu"></nav>
-    <div id="dicaLiga">Aperte o botão para LIGAR sua TV<span class="seta"></span></div>
   </div>
   <div id="selo"><span class="barras"><i></i><i></i><i></i></span>TV 90</div>
   <div id="painel"></div>
@@ -344,6 +349,7 @@ body.tv-real #yt.tocando{opacity:1}
   <button id="btnSairTela">× Sair</button>
   <span id="relogio"></span>
 </div>
+<a id="linkPadrao" href="index.html">← Voltar para a skin padrão</a>
 <script src="js/nucleo.js"></script>
 <script src="js/indice.js"></script>
 <script>
@@ -441,6 +447,7 @@ function ativarSom() {
   aplicarVolume();
 }
 function mudarVolume(delta) {
+  if (!ligada) return;
   volume = Math.max(0, Math.min(100, volume + delta));
   if (volume > 0) mudo = false;
   localStorage.setItem("tv-vol", volume);
@@ -448,6 +455,7 @@ function mudarVolume(delta) {
   osdInfo(mudo || volume === 0 ? "MUDO" : "VOL " + volume);
 }
 function alternarMudo() {
+  if (!ligada) return;
   mudo = !mudo; aplicarVolume();
   osdInfo(mudo ? "MUDO" : "VOL " + volume);
 }
@@ -828,7 +836,7 @@ function sintonizar() {
   else { parar(); osd(canal, "Escolha um programa no menu."); abrirMenuProgramas(canal); }
 }
 function trocarCanal(delta) {
-  if (!ligada) return ligar();
+  if (!ligada) return;
   fecharMenu();
   if (modo === "kids" || modo === "musica") {
     indicePool = (indicePool + delta + poolAtual.length) % Math.max(1, poolAtual.length);
@@ -842,6 +850,7 @@ function trocarCanal(delta) {
   sintonizar();
 }
 function mudarModo(novo) {
+  if (!ligada) return;
   modo = novo; sequencia = null; fecharMenu();
   if (modo === "kids") { poolAtual = embaralhar(poolPorTipo("desenho")); indicePool = 0; }
   if (modo === "musica") { poolAtual = embaralhar(poolPorTipo("musica")); indicePool = 0; }
@@ -860,7 +869,7 @@ function avisarCanalInexistente(n) {
   timerAvisoCanal = setTimeout(function(){ a.style.display = "none"; }, 2500);
 }
 function irParaNumero(n) {
-  if (!ligada) ligar();
+  if (!ligada) return;
   var lista = todosCanais();
   for (var i = 0; i < lista.length; i++) {
     if (lista[i].numero === n) {
@@ -1041,8 +1050,8 @@ $("btnLiga").onclick = function(){ ativarSom(); ligada ? desligar() : ligar(); }
 $("btnVolMais").onclick = function(){ ativarSom(); mudarVolume(10); };
 $("btnVolMenos").onclick = function(){ ativarSom(); mudarVolume(-10); };
 $("btnMenu").onclick = function(){
+  if (!ligada) return;
   ativarSom();
-  if (!ligada) return ligar();
   menuAberto() ? fecharMenu() : abrirMenuPrincipal();
 };
 $("btnAnt").onclick = function(){ ativarSom(); trocarCanal(-1); };
@@ -1063,6 +1072,7 @@ document.addEventListener("touchstart", mostrarBarra, { passive: true });
    L ao vivo, K kids, P musica, N normal, Esc fecha menu/sai.
    Espaco pausa SO no modo Normal. */
 document.addEventListener("keydown", function(e){
+  if (!ligada) return;
   var tecla = e.key;
   if (/^[0-9]$/.test(tecla)) { ativarSom(); return digitarNumero(tecla); }
   if (tecla === "Enter" && bufferNumero) return confirmarNumero();

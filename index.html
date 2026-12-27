@@ -553,8 +553,55 @@ function tocarPosicao(canal, programa, pos, repetir) {
   clearTimeout(timer);
   timer = setTimeout(repetir, Math.max(2, limite) * 1000);
 }
+/* Live do canal do YouTube: se o canal tiver liveCanal (ID UC...)
+   e estiver transmitindo agora, a live entra no lugar dos videos
+   ate a transmissao acabar; sem live, funciona normal com os
+   videos. Exemplo HopeMedia Italia: liveCanal no canal, culto ao
+   vivo aparece sozinho e depois volta pra grade. */
+var timerLive = null;
+function tentarLiveCanal(canal, seguir) {
+  if (!canal.liveCanal) return seguir();
+  fetch("https://www.youtube.com/oembed?url=" +
+        encodeURIComponent("https://www.youtube.com/channel/" +
+          canal.liveCanal + "/live") + "&format=json")
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(d){
+      if (!ligada || canalAtual() !== canal) return;
+      if (!d) return seguir();
+      parar(); $("vid").style.display = "none";
+      $("yt").style.display = "block";
+      var f = garantirYtFrame(); f.style.display = "block";
+      f.innerHTML = '<iframe src="https://www.youtube.com/embed/' +
+        'live_stream?channel=' + canal.liveCanal +
+        '&autoplay=1&mute=' + (mudo ? 1 : 0) +
+        '&controls=0&rel=0&playsinline=1&modestbranding=1" ' +
+        'style="width:100%;height:100%;border:0" ' +
+        'allow="autoplay; encrypted-media" allowfullscreen></iframe>';
+      $("yt").classList.add("tocando");
+      osd(canal, "AO VIVO agora");
+      clearInterval(timerLive);
+      timerLive = setInterval(function(){
+        if (!ligada || canalAtual() !== canal) {
+          clearInterval(timerLive); return;
+        }
+        fetch("https://www.youtube.com/oembed?url=" +
+              encodeURIComponent("https://www.youtube.com/channel/" +
+                canal.liveCanal + "/live") + "&format=json")
+          .then(function(r){
+            if (!r.ok) { clearInterval(timerLive);
+              if (ligada && modo === "aovivo") sintonizarAoVivo(canal); }
+          }).catch(function(){});
+      }, 60000);
+    }).catch(function(){ seguir(); });
+}
 function sintonizarAoVivo(canal) {
   if (canal.iptv) return tocarIPTV(canal);
+  if (canal.liveCanal && !canal._liveTentada) {
+    canal._liveTentada = true;
+    return tentarLiveCanal(canal, function(){
+      canal._liveTentada = false; sintonizarAoVivo(canal); });
+  }
+  canal._liveTentada = false;
   var guardado = tapaGuardado(canal);
   if (guardado) return tocarTapaGuardado(canal, guardado);
   var r = TVModelo.agoraNoCanal(canal, new Date(), epoca);

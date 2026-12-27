@@ -32,6 +32,7 @@ registrarCanal({
       dias: ["TODOS"],
       hora: 6,
       epoca: "todas",
+	  liveCanal: "UCmefwPnEwQDjcUvTMXAHJSA",
       videos: [
         { id: "uTDFq9JEvfs", titulo: "Salmi 62:1 - Apri la porta del tuo cuore", duracao: 96 },
         { id: "fQBHu-Z-rfo", titulo: "Apocalisse 21:4 - Apri la porta del tuo cuore", duracao: 113 },
