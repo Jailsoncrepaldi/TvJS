@@ -26,7 +26,8 @@ window.ARQUIVOS_DE_CANAIS = [
 	"feliz7play.js",
 	"chaves-e-chapolin.js",
 	"meu-canal.js",
-	"canal-90.js"
+	"canal-90.js",
+	"canal-16.js"
 
 	
 	

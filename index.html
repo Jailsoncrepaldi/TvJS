@@ -132,6 +132,9 @@ body:not(.tv-real) #faixaTopo{display:block}
 @media (hover:none) and (pointer:coarse){
   #barra{padding-bottom:26px}
   #barra button{padding:16px 20px;font-size:19px}
+  /* barra sumida nao pode engolir o primeiro toque: o botao
+     continua tocavel e o toque ja troca de canal */
+  #barra.oculto button{pointer-events:auto!important}
 }
 
 /* Player invisivel ate tocar de verdade, como na TV90
@@ -495,7 +498,7 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
       playerVars: { autoplay: 1, mute: ligada ? 0 : 1, start: Math.floor(ponto || 0),
         controls: normal ? 1 : 0, disablekb: normal ? 0 : 1,
         fs: normal ? 1 : 0, rel: 0, playsinline: 1, modestbranding: 1,
-        iv_load_policy: 3, origin: location.origin },
+        iv_load_policy: 3, hl: 'pt-BR', cc_lang_pref: 'pt-BR', origin: location.origin },
       events: {
         onReady: function(e){ e.target.playVideo(); },
         onStateChange: function(e){
@@ -760,8 +763,12 @@ function sintonizar() {
   else if (canal.iptv) tocarIPTV(canal);
   else { parar(); osd(canal, "Escolha um programa no menu."); abrirMenuProgramas(canal); }
 }
+var ultimaTrocaCanal = 0;
 function trocarCanal(delta) {
   if (!ligada) return; /* desligada nao troca canal nem liga sozinha */
+  var agora = Date.now();
+  if (agora - ultimaTrocaCanal < 400) return; /* toque duplicado do mobile */
+  ultimaTrocaCanal = agora;
   fecharMenu();
   if (modo === "kids" || modo === "musica") {
     indicePool = (indicePool + delta + poolAtual.length) % Math.max(1, poolAtual.length);
@@ -876,6 +883,8 @@ function abrirMenuPrincipal() {
     cartao("iptv", {}, "IPTV ao vivo", "Canais reais, stream direto") +
     cartao("epoca", {}, "Época", "Atual: " +
       EPOCAS.filter(function(e){return e.id===epoca;})[0].nome) +
+    cartao("contaYoutube", {}, "Conta do YouTube",
+      "Para o áudio dublado: entre na sua conta e deixe português como idioma preferido") +
     "</div>";
   abrirMenuHTML("Menu", "Modo atual: " + nomeModo(modo) +
     " · Canal " + (canalAtual() ? canalAtual().numero + " " + canalAtual().nome : ""),
@@ -928,6 +937,13 @@ function acaoMenu(acao, dados) {
   if (acao === "canais") return abrirMenuCanais(false);
   if (acao === "iptv") return abrirMenuCanais(true);
   if (acao === "epoca") return abrirMenuEpoca();
+  if (acao === "contaYoutube") {
+    // login e na pagina do YouTube (a TV nao ve a senha); logado no
+    // navegador, o player incorporado usa o idioma preferido da conta
+    window.open("https://www.youtube.com/account_playback", "_blank");
+    osdInfo("ENTRE NO YOUTUBE E DEIXE PORTUGUÊS COMO IDIOMA PREFERIDO");
+    return fecharMenu();
+  }
   if (acao === "modo") return mudarModo(dados.modo);
   if (acao === "epocaEscolher") {
     epoca = dados.epoca; fecharMenu();
@@ -982,6 +998,11 @@ $("btnMenu").onclick = function(){
 };
 $("btnAnt").onclick = function(){ ativarSom(); trocarCanal(-1); };
 $("btnProx").onclick = function(){ ativarSom(); trocarCanal(1); };
+[["btnAnt", -1], ["btnProx", 1]].forEach(function(par){
+  $(par[0]).addEventListener("touchend", function(e){
+    e.preventDefault(); ativarSom(); mostrarBarra(); trocarCanal(par[1]);
+  }, { passive: false });
+});
 $("btnTela").onclick = function(){ ativarSom(); telaCheia(); };
 $("btnSairTela").onclick = telaCheia;
 $("som").onclick = ativarSom;
