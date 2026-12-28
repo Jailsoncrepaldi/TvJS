@@ -121,6 +121,18 @@ body.tela-cheia #relogio{display:none}
 #menuRodape span{color:#9fb4ff;font-size:17px}
 @media (max-width:640px){#menu{padding:22px 16px}.grade{grid-template-columns:1fr 1fr}
   #barra button{padding:11px 13px;font-size:17px}}
+/* v25 mobile no Normal: o player do YouTube fica com os toques
+   (pause, avancar), mas uma faixa no topo da tela e da TV:
+   tocar nela traz a barra de controles de volta, sem brigar
+   com o player. No toque, a barra fica mais tempo e os
+   botoes maiores, faceis de acertar com o dedo. */
+#faixaTopo{position:absolute;top:0;left:0;right:0;height:64px;z-index:6;
+  display:none}
+body:not(.tv-real) #faixaTopo{display:block}
+@media (hover:none) and (pointer:coarse){
+  #barra{padding-bottom:26px}
+  #barra button{padding:16px 20px;font-size:19px}
+}
 
 /* Player invisivel ate tocar de verdade, como na TV90
    (tv90-pre/tv90-wait): o quadrado de play, a miniatura e o
@@ -138,8 +150,9 @@ body.tv-real #yt.tocando{opacity:1}
   <video id="vid" playsinline></video>
   <div id="yt"></div>
   <div id="escudo"></div>
+  <div id="faixaTopo"></div>
   <canvas id="chiado" width="160" height="120"></canvas>
-  <div id="aviso"><div><div class="grande" id="avisoTitulo"></div><p id="avisoTexto"></p><p id="linkSkin" style="display:none"><a href="tv-skin90.html" style="color:#39ff6a">Para trocar para a skin nostálgica clique aqui</a></p></div></div>
+  <div id="aviso"><div><div class="grande" id="avisoTitulo">Carregando os canais...</div><p id="avisoTexto">Um instante.</p><p id="linkSkin" style="display:none"><a href="tv-skin90.html" style="color:#39ff6a">Para trocar para a skin nostálgica clique aqui</a></p></div></div>
   <div id="osd"><div class="num" id="osdNum"></div><div class="nome" id="osdNome"></div><div class="prog" id="osdProg"></div></div>
   <div id="osdInfo"></div>
   <div id="digitos"></div><div id="avisoCanal"></div>
@@ -208,13 +221,15 @@ function mostrarBarra() {
   $("barra").classList.remove("oculto");
   document.body.style.cursor = "";
   clearTimeout(timerOcultar);
+  var espera = window.matchMedia &&
+    matchMedia("(hover:none) and (pointer:coarse)").matches ? 6000 : 3500;
   timerOcultar = setTimeout(function(){
     if (!$("menu").classList.contains("aberto")) {
       $("barra").classList.add("oculto");
       $("osd").classList.add("oculto");
       document.body.style.cursor = "none";
     }
-  }, 3500);
+  }, espera);
 }
 function osd(canal, prog) {
   $("osdNum").textContent = canal && canal.numero != null ? canal.numero : "";
@@ -280,7 +295,8 @@ function parar() {
   if (hls) { try{hls.destroy()}catch(e){} hls = null; }
   if (ytPlayer && ytPlayer.destroy) { try{ytPlayer.destroy()}catch(e){} ytPlayer = null; }
   if (v) { try{v.pause()}catch(e){} v.removeAttribute("src");
-           v.onplaying = null; v.onerror = null; v.style.display = "block"; }
+           v.onplaying = null; v.onerror = null; v.onended = null;
+           v.onloadedmetadata = null; v.style.display = "block"; }
   var f = garantirYtFrame(); if (f) f.style.display = "none";
   $("yt").style.display = "none";
   $("aviso").style.display = "none";
@@ -322,7 +338,8 @@ function tapaGuardado(canal) {
 }
 function limparTapa(canal, video) {
   var g = tapaAtual[chaveTapa(canal)];
-  if (g && (!video || g.video.id === video.id))
+  if (g && (!video || (video.id && g.video.id === video.id) ||
+             (video.url && g.video.url === video.url)))
     delete tapaAtual[chaveTapa(canal)];
 }
 function tocarTapaGuardado(canal, guardado) {
@@ -331,7 +348,7 @@ function tocarTapaGuardado(canal, guardado) {
     if (ligada && modo === "aovivo" && canalAtual() === canal)
       sintonizarAoVivo(canal);
   }
-  tocarYouTube(guardado.video, guardado.ponto, acabou, canal,
+  tocarVideo(guardado.video, guardado.ponto, acabou, canal,
     guardado.programa.nome + " (tapa-buraco)", null, true);
   clearTimeout(timer);
   timer = setTimeout(acabou, Math.max(2, guardado.restante) * 1000);
@@ -411,6 +428,55 @@ window.addEventListener("resize", ajustarYt);
 document.addEventListener("fullscreenchange", function(){
   setTimeout(ajustarYt, 150);
 });
+/* v25: fonte nova, o Internet Archive (e qualquer MP4 direto).
+   Video com campo url toca no player comum da pagina, sem
+   trava de incorporacao; video com id continua no YouTube.
+   A regra de erro e a mesma dos dois lados. */
+function tocarVideo(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa) {
+  if (video && video.url && !video.id)
+    return tocarUrl(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa);
+  return tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa);
+}
+function tocarUrl(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa) {
+  parar(); $("yt").style.display = "none";
+  var v = $("vid"), minhaGeracao = geracao, tocou = false;
+  v.style.display = "block";
+  v.controls = !tvReal();
+  function falhou() {
+    if (minhaGeracao !== geracao || !ligada) return;
+    clearTimeout(timerTentativa);
+    errosSeguidos++;
+    if (ehTapa) { errosTapa++; limparTapa(canal, video); }
+    if (ehTapa && errosTapa < 10) tocarTapaBuraco(canal);
+    else if (aoTerminar && (aoTocar || errosSeguidos < 8)) aoTerminar();
+    else if (!tocarTapaBuraco(canal))
+      foraDoAr(canal, "Este vídeo não tocou agora. Troque de canal ou tente de novo daqui a pouco.");
+  }
+  /* Archive lento nao e arquivo morto: 25s para comecar a tocar. */
+  timerTentativa = setTimeout(function(){ if (!tocou) falhou(); }, 25000);
+  v.onplaying = function() {
+    if (minhaGeracao !== geracao) return;
+    tocou = true; clearTimeout(timerTentativa);
+    errosSeguidos = 0; errosTapa = 0; pararChiado();
+    v.muted = mudo; v.volume = volume / 100;
+    if (!mudo && v.muted) $("som").style.display = "block";
+    if (aoTocar) aoTocar();
+  };
+  v.onerror = function(){ if (!tocou) falhou(); };
+  v.onended = function() {
+    if (minhaGeracao === geracao && aoTerminar) aoTerminar();
+  };
+  v.onloadedmetadata = function() {
+    if (minhaGeracao !== geracao) return;
+    if (ponto > 0 && v.duration && ponto < v.duration - 2) {
+      try { v.currentTime = ponto; } catch(e){}
+    }
+  };
+  v.src = video.url;
+  v.muted = true;
+  var promessa = v.play(); if (promessa && promessa.catch) promessa.catch(function(){});
+  osd(canal, programa + (video.titulo ? " — " + video.titulo : ""));
+}
 function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa) {
   parar(); $("vid").style.display = "none"; $("yt").style.display = "block";
   var f = garantirYtFrame(); f.style.display = "block";
@@ -450,9 +516,17 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
           if (minhaGeracao !== geracao) return;
           errosSeguidos++;
           if (ehTapa) { errosTapa++; limparTapa(canal, video); }
-          /* Live IPTV (com aoTocar) sempre cai para a reserva. */
+          /* Live IPTV (com aoTocar) sempre cai para a reserva.
+             v25: programa nao desiste mais em 8 erros seguidos.
+             Caso real (Zorro do Futuro, 2026-12-27): os 8
+             primeiros videos estavam mortos e os seguintes
+             tocavam, mas a TV ja tinha caido no tapa-buraco.
+             Agora ela testa os videos do programa um a um ate
+             achar um que toque; quem encerra a tentativa e o
+             proprio fluxo (fim da lista, fim da faixa, troca
+             de canal), nao um contador cego. */
           if (ehTapa && errosTapa < 10) tocarTapaBuraco(canal);
-          else if (aoTerminar && (aoTocar || errosSeguidos < 8)) aoTerminar();
+          else if (aoTerminar) aoTerminar();
           else if (!tocarTapaBuraco(canal))
             foraDoAr(canal, "Este vídeo não tocou agora. Troque de canal ou tente de novo daqui a pouco.");
         }
@@ -548,7 +622,7 @@ function tocarIPTV(canal, tentativa, reserva) {
 function tocarPosicao(canal, programa, pos, repetir) {
   if (!pos) return foraDoAr(canal, "");
   var limite = Math.min(pos.restanteVideo || 3600, pos.restanteFaixa || 3600);
-  tocarYouTube(pos.video, pos.ponto, repetir, canal,
+  tocarVideo(pos.video, pos.ponto, repetir, canal,
     programa.nome + (pos.tipo === "tapa-buraco" ? " (tapa-buraco)" : ""));
   clearTimeout(timer);
   timer = setTimeout(repetir, Math.max(2, limite) * 1000);
@@ -637,7 +711,7 @@ function sintonizarClassico(canal) {
   var ponto = s.comecou ? 0 :
     Math.floor(Math.random() * Math.max(1, (v.duracao || 600) - 30));
   s.comecou = true;
-  tocarYouTube(v, ponto, function(){
+  tocarVideo(v, ponto, function(){
     s.indice++; s.comecou = false;
     if (ligada && modo === "classico") sintonizarClassico(canal);
   }, canal, prog.nome);
@@ -654,7 +728,7 @@ function tocarPool() {
   if (!poolAtual.length)
     return foraDoAr({ nome: nomeModo(modo) }, "Nada neste modo ainda.");
   var item = poolAtual[indicePool % poolAtual.length];
-  tocarYouTube(item.video, 0, function(){
+  tocarVideo(item.video, 0, function(){
     indicePool++; if (ligada) tocarPool();
   }, item.canal, item.programa.nome);
 }
@@ -662,7 +736,7 @@ function tocarSequencia() {
   var s = sequencia; if (!s) return;
   if (s.indice >= s.programa.videos.length)
     return foraDoAr(s.canal, "Fim do programa " + s.programa.nome + ".");
-  tocarYouTube(s.programa.videos[s.indice], 0, function(){
+  tocarVideo(s.programa.videos[s.indice], 0, function(){
     s.indice++; tocarSequencia();
   }, s.canal, s.programa.nome + " · vídeo " + (s.indice + 1) +
      " de " + s.programa.videos.length);
@@ -1048,6 +1122,10 @@ function atualizarRelogio() {
     String(d.getMinutes()).padStart(2,"0");
 }
 setInterval(atualizarRelogio, 1000); atualizarRelogio();
+/* v25 mobile: tocar na faixa do topo (Normal) ou em qualquer
+   lugar do escudo (modos de TV real) traz a barra de volta. */
+$("faixaTopo").addEventListener("click", mostrarBarra);
+$("escudo").addEventListener("click", mostrarBarra);
 (function iniciar(){
   aplicarModoVisual();
   var arquivos = window.ARQUIVOS_DE_CANAIS || [];
@@ -1066,8 +1144,17 @@ setInterval(atualizarRelogio, 1000); atualizarRelogio();
       return c.numero === 1; })[0];
     indiceCanal = um ? lista.indexOf(um) : 0;
     /* Nasce desligada: o clique no LIGA e o gesto que libera
-       o som, e o primeiro canal ja entra tocando com audio. */
-    desligar();
+       o som, e o primeiro canal ja entra tocando com audio.
+       v24: se ele ja apertou LIGA enquanto os canais ainda
+       carregavam, NAO desliga de novo (bug relatado em
+       2026-12-27: ligava, passava um tempinho e desligava
+       sozinha, tinha que apertar de novo). Nesse caso,
+       sintoniza no canal certo, ja ligada. */
+    if (ligada) sintonizar();
+    else desligar();
+    /* v24: a tela nasce dizendo "Carregando os canais..."
+       (no HTML) e so vira "TV desligada" quando o
+       carregamento termina, pelo desligar() acima. */
     mostrarBarra();
   });
 })();
