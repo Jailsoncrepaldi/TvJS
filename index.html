@@ -514,7 +514,22 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
   }
   /* vigia: video que nem toca nem da erro (tela preta para
      sempre, caso Black Kamen Rider) e pulado em 12s */
-  timerTentativa = setTimeout(falhouYt, 12000);
+  /* vigia de verdade: confere se o tempo do video andou;
+     PLAYING sozinho nao basta, video pode travar em tela
+     preta depois de "tocar" */
+  var vigiaYt = setInterval(function(){
+    if (minhaGeracao !== geracao) { clearInterval(vigiaYt); return; }
+    var andando = false;
+    try {
+      andando = ytPlayer && ytPlayer.getCurrentTime &&
+        ytPlayer.getCurrentTime() > (ponto || 0) + 2 &&
+        ytPlayer.getPlayerState() === 1;
+    } catch(e){}
+    if (andando) { tocouYt = true; clearInterval(vigiaYt); }
+  }, 2000);
+  timerTentativa = setTimeout(function(){
+    clearInterval(vigiaYt); falhouYt();
+  }, 8000);
   function criar() {
     if (!ligada) return;
     ytPlayer = new YT.Player("ytFrame", {
@@ -531,7 +546,8 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
         onStateChange: function(e){
           if (minhaGeracao !== geracao) return;
           if (e.data === YT.PlayerState.PLAYING) {
-            tocouYt = true; clearTimeout(timerTentativa);
+            /* nao marca tocou aqui: quem confirma e o vigia,
+               vendo o tempo andar */
             errosSeguidos = 0; errosTapa = 0;
             ytTocando = true; revelarYt();
             if (aoTocar) aoTocar();
