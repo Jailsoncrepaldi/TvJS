@@ -527,7 +527,7 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
   prepararYt(video.id, normal);
   if (normal) { $("yt").classList.add("tocando"); pararChiado(); }
   else esconderYt();
-  var minhaGeracao = geracao, tocouYt = false;
+  var minhaGeracao = geracao, tocouYt = false, viuPlaying = false;
   function falhouYt() {
     if (minhaGeracao !== geracao || tocouYt) return;
     clearTimeout(timerTentativa);
@@ -546,24 +546,70 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
     else if (!tocarTapaBuraco(canal))
       foraDoAr(canal, "Este vídeo não tocou agora. Troque de canal ou tente de novo daqui a pouco.");
   }
-  /* vigia: video que nem toca nem da erro (tela preta para
-     sempre, caso Black Kamen Rider) e pulado em 8s (v34) */
-  /* vigia de verdade: confere se o tempo do video andou;
-     PLAYING sozinho nao basta, video pode travar em tela
-     preta depois de "tocar" */
+  /* vigia v36: video que nem toca nem da erro (tela preta
+     para sempre) continua saindo, mas o prazo nao e mais
+     8s cegos desde a chamada. No celular, no Ao vivo, o
+     video carregava certo e era morto mesmo assim: comeca
+     perto do prazo, busca o ponto da grade devagar ou esta
+     em buffering bem na amostra de 2s, e a exigencia
+     tempo > ponto+2 em estado PLAYING nao fechava a tempo.
+     Agora quem confirma e o tempo ANDANDO de verdade (avanco
+     entre amostras, em PLAYING ou BUFFERING), sinal de vida
+     (buffering antes de tocar) estica o prazo ate 30s, e no
+     vencimento ele reconfere antes de matar: tocando nao
+     troca. Sem sinal nenhum, sai em 10s; PLAYING com tempo
+     congelado (tela preta de verdade) sai 8s depois do
+     primeiro PLAYING. Aba escondida ou timer atrasado do
+     celular nao contam como falha. */
+  var inicioVigia = Date.now(), ultimoSample = inicioVigia,
+      prazoVigia = 10000, primeiroTempo = null, tempoMax = -1,
+      primeiroPlaying = 0;
+  function confirmarYt(vigiaYt) {
+    tocouYt = true; errosIncorporacao = 0;
+    falhasVideo[video.id] = 0; clearInterval(vigiaYt);
+  }
   var vigiaYt = setInterval(function(){
     if (minhaGeracao !== geracao) { clearInterval(vigiaYt); return; }
-    var andando = false;
+    var agora = Date.now(), decorrido = agora - inicioVigia;
+    if (document.hidden || agora - ultimoSample > 3000) {
+      /* celular dormiu/escondeu a aba: esse tempo nao e falha */
+      inicioVigia += agora - ultimoSample;
+      decorrido = agora - inicioVigia;
+    }
+    ultimoSample = agora;
+    var t = null, estado = null;
     try {
-      andando = ytPlayer && ytPlayer.getCurrentTime &&
-        ytPlayer.getCurrentTime() > (ponto || 0) + 2 &&
-        ytPlayer.getPlayerState() === 1;
+      if (ytPlayer && ytPlayer.getCurrentTime) {
+        t = ytPlayer.getCurrentTime();
+        estado = ytPlayer.getPlayerState();
+      }
     } catch(e){}
-    if (andando) { tocouYt = true; errosIncorporacao = 0; falhasVideo[video.id] = 0; clearInterval(vigiaYt); }
-  }, 2000);
-  timerTentativa = setTimeout(function(){
-    clearInterval(vigiaYt); falhouYt();
-  }, 8000);
+    if (estado === 1) {
+      viuPlaying = true;
+      if (!primeiroPlaying) primeiroPlaying = decorrido;
+    }
+    if (t != null && t > tempoMax) tempoMax = t;
+    if (primeiroTempo == null && viuPlaying && t != null)
+      primeiroTempo = t;
+    var avancou = primeiroTempo != null &&
+      tempoMax - primeiroTempo >= 1;
+    if (avancou || (t != null && t > (ponto || 0) + 2 &&
+        (estado === 1 || estado === 3)))
+      return confirmarYt(vigiaYt);
+    if (estado === 3 && !viuPlaying)
+      /* carregando no celular lento nao e video morto */
+      prazoVigia = Math.min(30000,
+        Math.max(prazoVigia, decorrido + 8000));
+    if (primeiroPlaying)
+      prazoVigia = Math.max(prazoVigia, primeiroPlaying + 8000);
+    if (decorrido >= prazoVigia) {
+      /* reconferencia final: tocando de verdade nao troca */
+      if (estado === 1 && primeiroTempo != null &&
+          tempoMax - primeiroTempo >= 0.3)
+        return confirmarYt(vigiaYt);
+      clearInterval(vigiaYt); falhouYt();
+    }
+  }, 1000);
   function criar() {
     if (!ligada) return;
     ytPlayer = new YT.Player("ytFrame", {
@@ -580,6 +626,7 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
         onStateChange: function(e){
           if (minhaGeracao !== geracao) return;
           if (e.data === YT.PlayerState.PLAYING) {
+            viuPlaying = true;
             /* nao marca tocou aqui: quem confirma e o vigia,
                vendo o tempo andar */
             errosSeguidos = 0; errosTapa = 0;
@@ -595,6 +642,15 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
         },
         onError: function(e){
           if (minhaGeracao !== geracao) return;
+          if (tocouYt) {
+            /* tocou de verdade e so depois deu erro: ressincroniza
+               sem contar como falha do slot */
+            if (ehTapa && errosTapa < 10) tocarTapaBuraco(canal);
+            else if (aoTerminar) aoTerminar();
+            else if (!tocarTapaBuraco(canal))
+              foraDoAr(canal, "Este vídeo não tocou agora. Troque de canal ou tente de novo daqui a pouco.");
+            return;
+          }
           errosSeguidos++;
           /* v35: 101/150 e incorporacao proibida pelo dono do
              canal. Cinco seguidos quase sempre e o programa
