@@ -501,7 +501,20 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
   prepararYt(video.id, normal);
   if (normal) { $("yt").classList.add("tocando"); pararChiado(); }
   else esconderYt();
-  var minhaGeracao = geracao;
+  var minhaGeracao = geracao, tocouYt = false;
+  function falhouYt() {
+    if (minhaGeracao !== geracao || tocouYt) return;
+    clearTimeout(timerTentativa);
+    errosSeguidos++;
+    if (ehTapa) { errosTapa++; limparTapa(canal, video); }
+    if (ehTapa && errosTapa < 10) tocarTapaBuraco(canal);
+    else if (aoTerminar) aoTerminar();
+    else if (!tocarTapaBuraco(canal))
+      foraDoAr(canal, "Este vídeo não tocou agora. Troque de canal ou tente de novo daqui a pouco.");
+  }
+  /* vigia: video que nem toca nem da erro (tela preta para
+     sempre, caso Black Kamen Rider) e pulado em 12s */
+  timerTentativa = setTimeout(falhouYt, 12000);
   function criar() {
     if (!ligada) return;
     ytPlayer = new YT.Player("ytFrame", {
@@ -518,6 +531,7 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
         onStateChange: function(e){
           if (minhaGeracao !== geracao) return;
           if (e.data === YT.PlayerState.PLAYING) {
+            tocouYt = true; clearTimeout(timerTentativa);
             errosSeguidos = 0; errosTapa = 0;
             ytTocando = true; revelarYt();
             if (aoTocar) aoTocar();
