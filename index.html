@@ -165,6 +165,7 @@ body.tv-real #yt.tocando{opacity:1}
     <button id="btnLiga">Desl</button>
     <button id="btnVolMenos">Vol −</button><button id="btnVolMais">Vol +</button>
     <button id="btnMenu">Menu</button>
+    <button id="btnInfo" title="Informação">i</button>
     <button id="btnAnt">Canal −</button><button id="btnProx">Canal +</button>
     <button id="btnTela">Tela cheia</button>
     <button id="btnSairTela">×</button>
@@ -179,6 +180,8 @@ var CANAIS = [], IPTV = [];
 function registrarCanal(c) { c.iptv = false; CANAIS.push(c); }
 function registrarIPTV(lista) { lista.forEach(function(c){ c.iptv = true; IPTV.push(c); }); }
 var $ = function(id){ return document.getElementById(id); };
+var debug = false; /* modo debug: desligado por padrao; ligado, a informacao mostra tapa-buraco e detalhes de adm */
+var infoAtual = { programa: "", tapa: false };
 var ligada = false, modo = "aovivo", epoca = "todas", indiceCanal = 0;
 var ytPlayer = null, hls = null, timer = null, timerTentativa = null;
 var volume = +(localStorage.getItem("tv-vol") || 80), mudo = false;
@@ -247,6 +250,13 @@ function osdInfo(texto) {
   clearTimeout(timerInfo);
   timerInfo = setTimeout(function(){ el.classList.add("oculto"); }, 2200);
   mostrarBarra();
+}
+function mostrarInformacao() {
+  var canal = canalAtual();
+  var texto = infoAtual.programa || "Sem programa no ar";
+  if (debug && infoAtual.tapa) texto += " (tapa-buraco)";
+  osd(canal, texto);
+  osdInfo(texto.toUpperCase());
 }
 function nomeModo(id){ var m = MODOS.filter(function(x){return x.id===id;})[0];
   return m ? m.nome : id; }
@@ -436,6 +446,10 @@ document.addEventListener("fullscreenchange", function(){
    trava de incorporacao; video com id continua no YouTube.
    A regra de erro e a mesma dos dois lados. */
 function tocarVideo(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa) {
+  var nomeLimpo = String(programa || "").replace(/ \(tapa-buraco\)$/, "");
+  infoAtual = { programa: nomeLimpo,
+    tapa: !!ehTapa || /\(tapa-buraco\)$/.test(String(programa || "")) };
+  programa = nomeLimpo + (debug && infoAtual.tapa ? " (tapa-buraco)" : "");
   if (video && video.url && !video.id)
     return tocarUrl(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa);
   return tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa);
@@ -883,6 +897,10 @@ function abrirMenuPrincipal() {
     cartao("iptv", {}, "IPTV ao vivo", "Canais reais, stream direto") +
     cartao("epoca", {}, "Época", "Atual: " +
       EPOCAS.filter(function(e){return e.id===epoca;})[0].nome) +
+    cartao("informacao", {}, "i Informação",
+      "Nome do programa que está no ar") +
+    cartao("debug", {}, "Debug: " + (debug ? "Ligado" : "Desligado"),
+      "Só para o adm: mostra tapa-buraco na informação") +
     cartao("contaYoutube", {}, "Conta do YouTube",
       "Para o áudio dublado: entre na sua conta e deixe português como idioma preferido") +
     "</div>";
@@ -913,7 +931,7 @@ function abrirMenuProgramas(canal) {
   var corpo = '<div class="grade">' + (canal.programas || []).map(function(p, i){
     return cartao("programa", { canal: canal.nome, indice: i }, esc(p.nome),
       p.videos.length + " vídeos" + (p.hora == null
-        ? " · sem horário (tapa-buraco)"
+        ? (debug ? " · sem horário (tapa-buraco)" : " · sem horário")
         : " · " + (p.dias || []).join(" ") + " às " + fmtHora(p.hora)));
   }).join("") + "</div>";
   abrirMenuHTML(canal.nome, "Escolha um programa", corpo,
@@ -943,6 +961,12 @@ function acaoMenu(acao, dados) {
     window.open("https://www.youtube.com/account_playback", "_blank");
     osdInfo("ENTRE NO YOUTUBE E DEIXE PORTUGUÊS COMO IDIOMA PREFERIDO");
     return fecharMenu();
+  }
+  if (acao === "informacao") { fecharMenu(); return mostrarInformacao(); }
+  if (acao === "debug") {
+    debug = !debug;
+    osdInfo("DEBUG: " + (debug ? "LIGADO" : "DESLIGADO"));
+    return abrirMenuPrincipal();
   }
   if (acao === "modo") return mudarModo(dados.modo);
   if (acao === "epocaEscolher") {
@@ -991,6 +1015,7 @@ document.addEventListener("fullscreenchange", function(){
 $("btnLiga").onclick = function(){ ativarSom(); ligada ? desligar() : ligar(); };
 $("btnVolMais").onclick = function(){ ativarSom(); mudarVolume(10); };
 $("btnVolMenos").onclick = function(){ ativarSom(); mudarVolume(-10); };
+$("btnInfo").onclick = function(){ ativarSom(); mostrarInformacao(); };
 $("btnMenu").onclick = function(){
   if (!ligada) return;
   ativarSom();
