@@ -188,6 +188,9 @@ var volume = +(localStorage.getItem("tv-vol") || 80), mudo = false;
 var sorteioClassico = {}, poolAtual = [], indicePool = 0, sequencia = null;
 var errosSeguidos = 0;
 var errosTapa = 0; /* erros no tapa-buraco: 10 e fora do ar */
+var errosIncorporacao = 0; /* v35: incorporacao proibida (101/150) seguida; 5 e cai no tapa-buraco */
+var slotMorto = {}; /* v35: programa que nao toca nesta hora, por canal|programa|data hora */
+var falhasVideo = {}; /* v35: falhas seguidas do mesmo video no Ao vivo */
 var tapaAtual = {}; /* clipe tapa-buraco no ar, por canal: sair e
   voltar no Ao vivo continua o mesmo video, no ponto do relogio,
   ate ele acabar; so depois a TV tenta o programa normal de novo */
@@ -445,6 +448,29 @@ document.addEventListener("fullscreenchange", function(){
    Video com campo url toca no player comum da pagina, sem
    trava de incorporacao; video com id continua no YouTube.
    A regra de erro e a mesma dos dois lados. */
+/* v35: no Ao vivo, "pular" recalcula a grade pelo relogio e
+   cai no MESMO video morto (caso Black Kamen Rider: tela preta
+   sem sair do lugar). Quando o video nao tem conserto nesta
+   hora, marca o slot como morto: cai no tapa-buraco do canal
+   ate virar a hora; sem tapa-buraco, fora do ar com aviso e
+   nova tentativa em 60s (na hora seguinte o slot muda). */
+function chaveSlot(canal, nomePrograma) {
+  var d = new Date();
+  return canal.numero + "|" + nomePrograma + "|" +
+    d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate() +
+    " " + d.getHours();
+}
+function desistirSlot(canal, nomePrograma) {
+  slotMorto[chaveSlot(canal, nomePrograma)] = true;
+  if (tocarTapaBuraco(canal)) return;
+  foraDoAr(canal, "O programa " + nomePrograma +
+    " não toca incorporado agora. Volta na próxima hora da grade.");
+  clearTimeout(timer);
+  timer = setTimeout(function(){
+    if (ligada && modo === "aovivo" && canalAtual() === canal)
+      sintonizarAoVivo(canal);
+  }, 60000);
+}
 function tocarVideo(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa) {
   var nomeLimpo = String(programa || "").replace(/ \(tapa-buraco\)$/, "");
   infoAtual = { programa: nomeLimpo,
@@ -506,6 +532,14 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
     if (minhaGeracao !== geracao || tocouYt) return;
     clearTimeout(timerTentativa);
     errosSeguidos++;
+    if (modo === "aovivo" && !ehTapa) {
+      falhasVideo[video.id] = (falhasVideo[video.id] || 0) + 1;
+      if (falhasVideo[video.id] >= 2) {
+        falhasVideo[video.id] = 0;
+        return desistirSlot(canal,
+          String(programa || "").replace(/ \(tapa-buraco\)$/, ""));
+      }
+    }
     if (ehTapa) { errosTapa++; limparTapa(canal, video); }
     if (ehTapa && errosTapa < 10) tocarTapaBuraco(canal);
     else if (aoTerminar) aoTerminar();
@@ -513,7 +547,7 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
       foraDoAr(canal, "Este vídeo não tocou agora. Troque de canal ou tente de novo daqui a pouco.");
   }
   /* vigia: video que nem toca nem da erro (tela preta para
-     sempre, caso Black Kamen Rider) e pulado em 12s */
+     sempre, caso Black Kamen Rider) e pulado em 8s (v34) */
   /* vigia de verdade: confere se o tempo do video andou;
      PLAYING sozinho nao basta, video pode travar em tela
      preta depois de "tocar" */
@@ -525,7 +559,7 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
         ytPlayer.getCurrentTime() > (ponto || 0) + 2 &&
         ytPlayer.getPlayerState() === 1;
     } catch(e){}
-    if (andando) { tocouYt = true; clearInterval(vigiaYt); }
+    if (andando) { tocouYt = true; errosIncorporacao = 0; falhasVideo[video.id] = 0; clearInterval(vigiaYt); }
   }, 2000);
   timerTentativa = setTimeout(function(){
     clearInterval(vigiaYt); falhouYt();
@@ -559,9 +593,38 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
           if (e.data === YT.PlayerState.ENDED && aoTerminar &&
               minhaGeracao === geracao) aoTerminar();
         },
-        onError: function(){
+        onError: function(e){
           if (minhaGeracao !== geracao) return;
           errosSeguidos++;
+          /* v35: 101/150 e incorporacao proibida pelo dono do
+             canal. Cinco seguidos quase sempre e o programa
+             inteiro proibido (caso Black Kamen Rider): cai no
+             tapa-buraco em vez de pular episodio morto um a um.
+             Erro comum nao entra nessa conta, entao programa
+             com comeco morto e resto tocando (Zorro do Futuro)
+             continua sendo testado video a video. */
+          if (e && (e.data === 101 || e.data === 150)) {
+            errosIncorporacao++;
+            if (modo === "aovivo" && !ehTapa) {
+              errosIncorporacao = 0;
+              return desistirSlot(canal,
+                String(programa || "").replace(/ \(tapa-buraco\)$/, ""));
+            }
+            if (!ehTapa && errosIncorporacao >= 5) {
+              errosIncorporacao = 0;
+              if (tocarTapaBuraco(canal)) return;
+            }
+          } else {
+            errosIncorporacao = 0;
+            if (modo === "aovivo" && !ehTapa) {
+              falhasVideo[video.id] = (falhasVideo[video.id] || 0) + 1;
+              if (falhasVideo[video.id] >= 2) {
+                falhasVideo[video.id] = 0;
+                return desistirSlot(canal,
+                  String(programa || "").replace(/ \(tapa-buraco\)$/, ""));
+              }
+            }
+          }
           if (ehTapa) { errosTapa++; limparTapa(canal, video); }
           /* Live IPTV (com aoTocar) sempre cai para a reserva.
              v25: programa nao desiste mais em 8 erros seguidos.
@@ -736,6 +799,8 @@ function sintonizarAoVivo(canal) {
     return tocarTapaGuardado(canal, tapaGuardado(canal));
   }
   if (r.posicao) r.posicao.tipo = r.tipo;
+  if (r.programa && slotMorto[chaveSlot(canal, r.programa.nome)])
+    return desistirSlot(canal, r.programa.nome);
   tocarPosicao(canal, r.programa, r.posicao, function(){
     if (ligada && modo === "aovivo") sintonizarAoVivo(canal); });
 }

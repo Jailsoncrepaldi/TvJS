@@ -33,7 +33,6 @@ registrarIPTV([
 	{ numero: 5, nome: "Gospel Cartoon",
   enderecos: ["https://stmv1.srvif.com/gospelcartoon/gospelcartoon/playlist.m3u8"] },
 { numero: 7, nome: "Gospel Movie TV",
-  enderecos: ["https://stmv1.srvif.com/gospelf/gospelf/playlist.m3u8"] },
-  { numero: 10, nome: "+Maisum",
-  enderecos: ["https://stream.ichibansys.com:3230/hybrid/play.m3u8"] }
+  enderecos: ["https://stmv1.srvif.com/gospelf/gospelf/playlist.m3u8"] }
+  
 ]);
