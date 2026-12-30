@@ -897,6 +897,8 @@ function abrirMenuPrincipal() {
     cartao("iptv", {}, "IPTV ao vivo", "Canais reais, stream direto") +
     cartao("epoca", {}, "Época", "Atual: " +
       EPOCAS.filter(function(e){return e.id===epoca;})[0].nome) +
+    cartao("grade", {}, "Grade de programação",
+      "O que passa em cada horário neste canal") +
     cartao("informacao", {}, "i Informação",
       "Nome do programa que está no ar") +
     cartao("debug", {}, "Debug: " + (debug ? "Ligado" : "Desligado"),
@@ -907,6 +909,51 @@ function abrirMenuPrincipal() {
   abrirMenuHTML("Menu", "Modo atual: " + nomeModo(modo) +
     " · Canal " + (canalAtual() ? canalAtual().numero + " " + canalAtual().nome : ""),
     corpo);
+}
+function abrirGrade(canal) {
+  if (!canal) return abrirMenuPrincipal();
+  var diasSemana = ["DOM","SEG","TER","QUA","QUI","SEX","SAB"];
+  var hoje = diasSemana[new Date().getDay()];
+  var horaAgora = new Date().getHours();
+  function valeHoje(p) {
+    var dias = p.dias || ["TODOS"];
+    if (dias.indexOf("TODOS") >= 0) return true;
+    if (dias.indexOf(hoje) >= 0) return true;
+    if (dias.indexOf("UTEIS") >= 0 &&
+        ["SEG","TER","QUA","QUI","SEX"].indexOf(hoje) >= 0) return true;
+    if (dias.indexOf("FIM_DE_SEMANA") >= 0 &&
+        ["SAB","DOM"].indexOf(hoje) >= 0) return true;
+    return false;
+  }
+  function horasDe(p) {
+    if (p.horas) return p.horas;
+    if (Array.isArray(p.hora)) return p.hora;
+    if (p.hora != null) return [p.hora];
+    return null;
+  }
+  var linhas = "";
+  for (var h = 0; h < 24; h++) {
+    var progs = (canal.programas || []).filter(function(p){
+      var hs = horasDe(p);
+      return hs && hs.indexOf(h) >= 0 && valeHoje(p);
+    });
+    var nome = progs.length ? progs.map(function(p){
+      return esc(p.nome); }).join(" / ") : "—";
+    var atual = h === horaAgora;
+    linhas += '<div style="display:flex;gap:14px;padding:7px 12px;' +
+      'border-bottom:1px solid #26356e;font-size:19px;' +
+      (atual ? 'background:#12351f;color:#39ff6a;font-weight:700;' : '') +
+      '"><span style="min-width:64px">' + fmtHora(h) + '</span>' +
+      '<span>' + nome + (atual ? "  ◀ no ar" : "") + '</span></div>';
+  }
+  var tapas = (canal.programas || []).filter(function(p){
+    return !horasDe(p); });
+  if (tapas.length && debug)
+    linhas += '<p style="color:#9fb4ff">Tapa-buraco: ' +
+      tapas.map(function(p){ return esc(p.nome); }).join(", ") + '</p>';
+  abrirMenuHTML("Grade — " + canal.numero + " " + canal.nome,
+    "Hoje, " + hoje, linhas,
+    '<button data-acao="principal">Voltar</button>');
 }
 function abrirMenuCanais(soIptv) {
   var lista = todosCanais().filter(function(c){ return soIptv ? c.iptv : !c.iptv; });
@@ -962,6 +1009,7 @@ function acaoMenu(acao, dados) {
     osdInfo("ENTRE NO YOUTUBE E DEIXE PORTUGUÊS COMO IDIOMA PREFERIDO");
     return fecharMenu();
   }
+  if (acao === "grade") return abrirGrade(canalAtual());
   if (acao === "informacao") { fecharMenu(); return mostrarInformacao(); }
   if (acao === "debug") {
     debug = !debug;
