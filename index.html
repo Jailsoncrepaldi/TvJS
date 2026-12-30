@@ -781,7 +781,7 @@ var ultimaTrocaCanal = 0;
 function trocarCanal(delta) {
   if (!ligada) return; /* desligada nao troca canal nem liga sozinha */
   var agora = Date.now();
-  if (agora - ultimaTrocaCanal < 400) return; /* toque duplicado do mobile */
+  if (agora - ultimaTrocaCanal < 150) return; /* toque duplicado do mobile */
   ultimaTrocaCanal = agora;
   fecharMenu();
   if (modo === "kids" || modo === "musica") {
