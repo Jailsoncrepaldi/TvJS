@@ -177,7 +177,12 @@ body.tv-real #yt.tocando{opacity:1}
 <script>
 "use strict";
 var CANAIS = [], IPTV = [];
-function registrarCanal(c) { c.iptv = false; CANAIS.push(c); }
+function registrarCanal(c) {
+  (c.programas || []).forEach(function(p){
+    p.videos = (p.videos || []).filter(function(v){
+      return !(v.titulo === "NA" && v.duracao === 0); });
+  });
+  c.iptv = false; CANAIS.push(c); }
 function registrarIPTV(lista) { lista.forEach(function(c){ c.iptv = true; IPTV.push(c); }); }
 var $ = function(id){ return document.getElementById(id); };
 var debug = false; /* modo debug: desligado por padrao; ligado, a informacao mostra tapa-buraco e detalhes de adm */
@@ -306,14 +311,15 @@ function garantirYtFrame() {
 }
 function parar() {
   geracao++;
-  clearTimeout(timer); clearTimeout(timerTentativa);
+  clearTimeout(timer); clearTimeout(timerTentativa); clearInterval(timerLive);
   var v = $("vid");
   if (hls) { try{hls.destroy()}catch(e){} hls = null; }
   if (ytPlayer && ytPlayer.destroy) { try{ytPlayer.destroy()}catch(e){} ytPlayer = null; }
   if (v) { try{v.pause()}catch(e){} v.removeAttribute("src");
            v.onplaying = null; v.onerror = null; v.onended = null;
            v.onloadedmetadata = null; v.style.display = "block"; }
-  var f = garantirYtFrame(); if (f) f.style.display = "none";
+  var f = garantirYtFrame(); if (f.tagName === "DIV") f.innerHTML = "";
+  f.style.display = "none";
   $("yt").style.display = "none";
   $("aviso").style.display = "none";
 }
@@ -361,8 +367,9 @@ function limparTapa(canal, video) {
 function tocarTapaGuardado(canal, guardado) {
   function acabou() {
     limparTapa(canal, guardado.video);
-    if (ligada && modo === "aovivo" && canalAtual() === canal)
-      sintonizarAoVivo(canal);
+    if (!ligada) return;
+    if (modo === "kids" || modo === "musica") { indicePool++; tocarPool(); }
+    else if (canalAtual() === canal) sintonizar();
   }
   tocarVideo(guardado.video, guardado.ponto, acabou, canal,
     guardado.programa.nome + " (tapa-buraco)", null, true);
@@ -532,7 +539,7 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
     if (minhaGeracao !== geracao || tocouYt) return;
     clearTimeout(timerTentativa);
     errosSeguidos++;
-    if (modo === "aovivo" && !ehTapa) {
+    if (modo === "aovivo" && !ehTapa && !canal.iptv) {
       falhasVideo[video.id] = (falhasVideo[video.id] || 0) + 1;
       if (falhasVideo[video.id] >= 2) {
         falhasVideo[video.id] = 0;
@@ -611,7 +618,7 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
     }
   }, 1000);
   function criar() {
-    if (!ligada) return;
+    if (!ligada || minhaGeracao !== geracao) return;
     ytPlayer = new YT.Player("ytFrame", {
       /* O YouTube exige identificacao da pagina (Referer) para
          tocar incorporado; sem isso, video de musica da erro
@@ -661,7 +668,7 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
              continua sendo testado video a video. */
           if (e && (e.data === 101 || e.data === 150)) {
             errosIncorporacao++;
-            if (modo === "aovivo" && !ehTapa) {
+            if (modo === "aovivo" && !ehTapa && !canal.iptv) {
               errosIncorporacao = 0;
               return desistirSlot(canal,
                 String(programa || "").replace(/ \(tapa-buraco\)$/, ""));
@@ -672,7 +679,7 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
             }
           } else {
             errosIncorporacao = 0;
-            if (modo === "aovivo" && !ehTapa) {
+            if (modo === "aovivo" && !ehTapa && !canal.iptv) {
               falhasVideo[video.id] = (falhasVideo[video.id] || 0) + 1;
               if (falhasVideo[video.id] >= 2) {
                 falhasVideo[video.id] = 0;
@@ -757,8 +764,8 @@ function tocarIPTV(canal, tentativa, reserva) {
   var v = $("vid"), url = enderecos[tentativa];
   v.style.display = "block"; $("yt").style.display = "none";
   v.controls = !tvReal();
-  var tocou = false;
-  function falhou(){ if (!tocou && ligada) tocarIPTV(canal, tentativa + 1, reserva); }
+  var tocou = false, minhaGeracao = geracao;
+  function falhou(){ if (!tocou && ligada && minhaGeracao === geracao) tocarIPTV(canal, tentativa + 1, reserva); }
   timerTentativa = setTimeout(falhou, 14000);
   v.onplaying = function(){
     tocou = true; clearTimeout(timerTentativa); errosSeguidos = 0;
@@ -773,7 +780,7 @@ function tocarIPTV(canal, tentativa, reserva) {
   if (v.canPlayType("application/vnd.apple.mpegurl")) { v.src = url; tentar(); }
   else carregarScript("https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js")
     .then(function(){
-      if (!ligada) return;
+      if (!ligada || minhaGeracao !== geracao) return;
       if (window.Hls && Hls.isSupported()) {
         hls = new Hls();
         hls.on(Hls.Events.ERROR, function(ev, dados){
@@ -801,12 +808,14 @@ function tocarPosicao(canal, programa, pos, repetir) {
 var timerLive = null;
 function tentarLiveCanal(canal, seguir) {
   if (!canal.liveCanal) return seguir();
+  parar(); osd(canal, "");
+  var minhaGeracao = geracao;
   fetch("https://www.youtube.com/oembed?url=" +
         encodeURIComponent("https://www.youtube.com/channel/" +
           canal.liveCanal + "/live") + "&format=json")
     .then(function(r){ return r.ok ? r.json() : null; })
     .then(function(d){
-      if (!ligada || canalAtual() !== canal) return;
+      if (!ligada || minhaGeracao !== geracao) { canal._liveTentada = false; return; }
       if (!d) return seguir();
       parar(); $("vid").style.display = "none";
       $("yt").style.display = "block";
@@ -832,7 +841,7 @@ function tentarLiveCanal(canal, seguir) {
               if (ligada && modo === "aovivo") sintonizarAoVivo(canal); }
           }).catch(function(){});
       }, 60000);
-    }).catch(function(){ seguir(); });
+    }).catch(function(){ if (minhaGeracao === geracao) seguir(); });
 }
 function sintonizarAoVivo(canal) {
   if (canal.iptv) return tocarIPTV(canal);
@@ -862,7 +871,7 @@ function sintonizarAoVivo(canal) {
 }
 function sintonizarClassico(canal) {
   if (canal.iptv) return tocarIPTV(canal);
-  var progs = (canal.programas || []).filter(function(p){ return p.videos.length; });
+  var progs = (canal.programas || []).filter(function(p){ return p.videos && p.videos.length; });
   if (!progs.length) return foraDoAr(canal, "Sem programas.");
   var s = sorteioClassico[canal.nome];
   if (!s) s = sorteioClassico[canal.nome] =
@@ -1086,7 +1095,8 @@ function abrirGrade(canal) {
   for (var h = 0; h < 24; h++) {
     var progs = (canal.programas || []).filter(function(p){
       var hs = horasDe(p);
-      return hs && hs.indexOf(h) >= 0 && valeHoje(p);
+      var dur = TVModelo.faixaMin(p) / 60;
+      return hs && valeHoje(p) && hs.some(function(i){ return h >= i && h < i + dur; });
     });
     var nome = progs.length ? progs.map(function(p){
       return esc(p.nome); }).join(" / ") : "—";
@@ -1128,9 +1138,10 @@ function abrirMenuEpoca() {
 function abrirMenuProgramas(canal) {
   var corpo = '<div class="grade">' + (canal.programas || []).map(function(p, i){
     return cartao("programa", { canal: canal.nome, indice: i }, esc(p.nome),
-      p.videos.length + " vídeos" + (p.hora == null
+      p.videos.length + " vídeos" + (!TVModelo.horasDoPrograma(p).length
         ? (debug ? " · sem horário (tapa-buraco)" : " · sem horário")
-        : " · " + (p.dias || []).join(" ") + " às " + fmtHora(p.hora)));
+        : " · " + (p.dias || []).join(" ") + " às " +
+          TVModelo.horasDoPrograma(p).map(fmtHora).join(", ")));
   }).join("") + "</div>";
   abrirMenuHTML(canal.nome, "Escolha um programa", corpo,
     '<button data-acao="canais">Voltar</button>');
