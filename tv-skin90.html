@@ -356,7 +356,12 @@ body.tv-real #yt.tocando{opacity:1}
 <script>
 "use strict";
 var CANAIS = [], IPTV = [];
-function registrarCanal(c) { c.iptv = false; CANAIS.push(c); }
+function registrarCanal(c) {
+  (c.programas || []).forEach(function(p){
+    p.videos = (p.videos || []).filter(function(v){
+      return !(v.titulo === "NA" && v.duracao === 0); });
+  });
+  c.iptv = false; CANAIS.push(c); }
 function registrarIPTV(lista) { lista.forEach(function(c){ c.iptv = true; IPTV.push(c); }); }
 var $ = function(id){ return document.getElementById(id); };
 var debug = false; /* modo debug: desligado por padrao */
@@ -492,7 +497,8 @@ function parar() {
   if (hls) { try{hls.destroy()}catch(e){} hls = null; }
   if (ytPlayer && ytPlayer.destroy) { try{ytPlayer.destroy()}catch(e){} ytPlayer = null; }
   if (v) { try{v.pause()}catch(e){} v.removeAttribute("src");
-           v.onplaying = null; v.onerror = null; v.style.display = "block"; }
+           v.onplaying = null; v.onerror = null; v.onended = null;
+           v.onloadedmetadata = null; v.style.display = "block"; }
   var f = garantirYtFrame(); if (f) f.style.display = "none";
   $("yt").style.display = "none";
   $("aviso").style.display = "none";
@@ -533,14 +539,16 @@ function tapaGuardado(canal) {
 }
 function limparTapa(canal, video) {
   var g = tapaAtual[chaveTapa(canal)];
-  if (g && (!video || g.video.id === video.id))
+  if (g && (!video || (video.id && g.video.id === video.id) ||
+             (video.url && g.video.url === video.url)))
     delete tapaAtual[chaveTapa(canal)];
 }
 function tocarTapaGuardado(canal, guardado) {
   function acabou() {
     limparTapa(canal, guardado.video);
-    if (ligada && modo === "aovivo" && canalAtual() === canal)
-      sintonizarAoVivo(canal);
+    if (!ligada) return;
+    if (modo === "kids" || modo === "musica") { indicePool++; tocarPool(); }
+    else if (canalAtual() === canal) sintonizar();
   }
   tocarYouTube(guardado.video, guardado.ponto, acabou, canal,
     guardado.programa.nome + " (tapa-buraco)", null, true);
@@ -623,6 +631,8 @@ document.addEventListener("fullscreenchange", function(){
   setTimeout(ajustarYt, 150);
 });
 function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa) {
+  if (video.url && !video.id)
+    return tocarUrl(video, ponto, aoTerminar, canal, programa, ehTapa);
   parar(); $("vid").style.display = "none"; $("yt").style.display = "block";
   var f = garantirYtFrame(); f.style.display = "block";
   var normal = !tvReal();
@@ -631,7 +641,7 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
   else esconderYt();
   var minhaGeracao = geracao;
   function criar() {
-    if (!ligada) return;
+    if (!ligada || minhaGeracao !== geracao) return;
     ytPlayer = new YT.Player("ytFrame", {
       /* O YouTube exige identificacao da pagina (Referer) para
          tocar incorporado; sem isso, video de musica da erro
@@ -659,13 +669,7 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
         },
         onError: function(){
           if (minhaGeracao !== geracao) return;
-          errosSeguidos++;
-          if (ehTapa) { errosTapa++; limparTapa(canal, video); }
-          /* Live IPTV (com aoTocar) sempre cai para a reserva. */
-          if (ehTapa && errosTapa < 10) tocarTapaBuraco(canal);
-          else if (aoTerminar && (aoTocar || errosSeguidos < 8)) aoTerminar();
-          else if (!tocarTapaBuraco(canal))
-            foraDoAr(canal, "Este vídeo não tocou agora. Troque de canal ou tente de novo daqui a pouco.");
+          tratarErro(video, aoTerminar, canal, aoTocar, ehTapa);
         }
       }
     });
@@ -676,6 +680,52 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
     carregarScript("https://www.youtube.com/iframe_api").catch(function(){});
   }
   osd(canal, programa + (video.titulo ? " — " + video.titulo : ""));
+}
+/* Video com campo url (MP4 direto, ex.: Internet Archive). */
+function tocarUrl(video, ponto, aoTerminar, canal, programa, ehTapa) {
+  parar(); pararChiado();
+  var v = $("vid"), minhaGeracao = geracao, tocou = false, falho = false;
+  v.style.display = "block"; v.controls = !tvReal();
+  function falhou() {
+    if (falho || tocou || minhaGeracao !== geracao || !ligada) return;
+    falho = true; clearTimeout(timerTentativa);
+    tratarErro(video, aoTerminar, canal, null, ehTapa);
+  }
+  timerTentativa = setTimeout(falhou, 25000);
+  v.onplaying = function(){
+    if (minhaGeracao !== geracao) return;
+    tocou = true; clearTimeout(timerTentativa);
+    errosSeguidos = 0; errosTapa = 0;
+    v.muted = mudo; v.volume = volume / 100;
+  };
+  v.onerror = falhou;
+  v.onended = function(){
+    if (minhaGeracao === geracao && aoTerminar) aoTerminar(); };
+  v.onloadedmetadata = function(){
+    if (ponto > 0 && v.duration && ponto < v.duration - 2) v.currentTime = ponto;
+  };
+  v.src = video.url; v.muted = mudo;
+  var p = v.play();
+  if (p && p.catch) p.catch(function(){
+    if (minhaGeracao !== geracao) return;
+    v.muted = true; $("som").style.display = "block";
+    var q = v.play(); if (q && q.catch) q.catch(function(){});
+  });
+  osd(canal, programa + (video.titulo ? " — " + video.titulo : ""));
+}
+/* Regra de erro unica para YouTube e MP4. No Ao vivo, o relogio
+   levaria de volta ao mesmo video: na 2a falha vai ao tapa-buraco. */
+function tratarErro(video, aoTerminar, canal, aoTocar, ehTapa) {
+  errosSeguidos++;
+  if (ehTapa) { errosTapa++; limparTapa(canal, video); }
+  var limite = modo === "aovivo" ? 2 : 8;
+  if (ehTapa && errosTapa < 10 && tocarTapaBuraco(canal)) return;
+  if (!ehTapa && aoTerminar && (aoTocar || errosSeguidos < limite)) return aoTerminar();
+  if (tocarTapaBuraco(canal)) return;
+  foraDoAr(canal, "Este vídeo não tocou agora. Troque de canal ou tente de novo daqui a pouco.");
+  if (modo === "aovivo") timer = setTimeout(function(){
+    if (ligada && modo === "aovivo" && canalAtual() === canal) sintonizar();
+  }, 60000);
 }
 /* IPTV real: se o canal tiver live do YouTube, tenta ela primeiro;
    se a live cair, der erro ou nao comecar a tocar, cai para os
@@ -728,11 +778,12 @@ function tocarIPTV(canal, tentativa, reserva) {
   var v = $("vid"), url = enderecos[tentativa];
   v.style.display = "block"; $("yt").style.display = "none";
   v.controls = !tvReal();
-  var tocou = false;
-  function falhou(){ if (!tocou && ligada) tocarIPTV(canal, tentativa + 1, reserva); }
+  var tocou = false, minhaGeracao = geracao;
+  function falhou(){ if (!tocou && ligada && minhaGeracao === geracao) tocarIPTV(canal, tentativa + 1, reserva); }
   timerTentativa = setTimeout(falhou, 14000);
   v.onplaying = function(){
     tocou = true; clearTimeout(timerTentativa); errosSeguidos = 0;
+    pararChiado();
     v.muted = mudo; v.volume = volume / 100;
     if (!mudo && v.muted) $("som").style.display = "block";
   };
@@ -744,7 +795,7 @@ function tocarIPTV(canal, tentativa, reserva) {
   if (v.canPlayType("application/vnd.apple.mpegurl")) { v.src = url; tentar(); }
   else carregarScript("https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js")
     .then(function(){
-      if (!ligada) return;
+      if (!ligada || minhaGeracao !== geracao) return;
       if (window.Hls && Hls.isSupported()) {
         hls = new Hls();
         hls.on(Hls.Events.ERROR, function(ev, dados){
@@ -784,7 +835,7 @@ function sintonizarAoVivo(canal) {
 }
 function sintonizarClassico(canal) {
   if (canal.iptv) return tocarIPTV(canal);
-  var progs = (canal.programas || []).filter(function(p){ return p.videos.length; });
+  var progs = (canal.programas || []).filter(function(p){ return p.videos && p.videos.length; });
   if (!progs.length) return foraDoAr(canal, "Sem programas.");
   var s = sorteioClassico[canal.nome];
   if (!s) s = sorteioClassico[canal.nome] =
@@ -996,9 +1047,10 @@ function abrirMenuEpoca() {
 function abrirMenuProgramas(canal) {
   var corpo = '<div class="grade">' + (canal.programas || []).map(function(p, i){
     return cartao("programa", { canal: canal.nome, indice: i }, esc(p.nome),
-      p.videos.length + " vídeos" + (p.hora == null
+      p.videos.length + " vídeos" + (!TVModelo.horasDoPrograma(p).length
         ? (debug ? " · sem horário (tapa-buraco)" : " · sem horário")
-        : " · " + (p.dias || []).join(" ") + " às " + fmtHora(p.hora)));
+        : " · " + (p.dias || []).join(" ") + " às " +
+          TVModelo.horasDoPrograma(p).map(fmtHora).join(", ")));
   }).join("") + "</div>";
   abrirMenuHTML(canal.nome, "Escolha um programa", corpo,
     '<button data-acao="canais">Voltar</button>');
@@ -1172,7 +1224,7 @@ setInterval(atualizarRelogio, 1000); atualizarRelogio();
     indiceCanal = um ? lista.indexOf(um) : 0;
     /* Nasce desligada: o clique no LIGA e o gesto que libera
        o som, e o primeiro canal ja entra tocando com audio. */
-    desligar();
+    if (ligada) sintonizar(); else desligar();
     mostrarBarra();
   });
 })();
