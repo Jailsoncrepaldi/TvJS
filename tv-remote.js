@@ -17,7 +17,9 @@
   css.textContent = '#tvr-menu{position:fixed;top:14px;right:14px;z-index:80;display:flex;gap:8px;transition:opacity .25s}' +
     'body.painel-aberto #tvr-menu{top:76px}' +
     '#tvr-menu.oculto{opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}' +
-    '#tvr-menu #btnSkins{position:static!important}';
+    '#tvr-menu #btnSkins{position:static!important}' +
+    'body.tvr-cheia #barra,body.tvr-cheia #faixaTopo{display:none!important}' +
+    'html body.tvr-cheia #tela{top:0!important;left:0!important;right:0!important;width:100%!important}';
   document.head.appendChild(css);
   var menu = document.createElement('div'), skins = el('btnSkins'), timer;
   menu.id = 'tvr-menu';
@@ -60,7 +62,7 @@
   var KEYS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', ok: 'Enter', back: 'Escape', mute: 'm' };
   // O navegador não deixa um comando remoto abrir a tela cheia real:
   // sem isso, a TV apenas ocupa a janela toda (classe "tela-cheia").
-  function janela(on) { document.body.classList.toggle('tela-cheia', on); mostra(); window.dispatchEvent(new Event('resize')); }
+  function janela(on) { ['tela-cheia', 'tvr-cheia', 'btv-tela-cheia'].forEach(function (n) { document.body.classList.toggle(n, on); }); mostra(); window.dispatchEvent(new Event('resize')); }
   function tela() {
     if (document.fullscreenElement) return document.exitFullscreen();
     if (document.body.classList.contains('tela-cheia')) return janela(false);
@@ -72,6 +74,12 @@
   if (sair) { var original = sair.onclick; sair.onclick = function (e) { if (!document.fullscreenElement && document.body.classList.contains('tela-cheia')) janela(false); else if (original) original.call(sair, e); }; }
   function run(c) {
     if (c === 'full') return tela();
+    var SKINS = { 'skin:normal': ['index.html', 'normal'], 'skin:nostalgica': ['tv-skin90.html', 'nostalgica'], 'skin:btv': ['tv-SkinBTV.html', 'btv'] };
+    if (SKINS.hasOwnProperty(c)) {
+      try { localStorage.setItem('tv-skin-escolhida', SKINS[c][1]); } catch (e) {}
+      location.href = SKINS[c][0];
+      return;
+    }
     if (BTN[c]) click(BTN[c]);
     else if (KEYS[c]) key(KEYS[c]);
     else if (/^[0-9]$/.test(c)) key(c);
