@@ -27,7 +27,11 @@ window.ARQUIVOS_DE_CANAIS = [
 	"chaves-e-chapolin.js",
 	"meu-canal.js",
 	"canal-90.js",
-	"canal-16.js"
+	"canal-16.js",
+	"gokutv-24h.js",
+	"bob-esponja-24h.js",
+	"luluzinha-24h.js",
+	"cdz-24.js"
 
 	
 	

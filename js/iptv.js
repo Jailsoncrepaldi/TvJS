@@ -28,9 +28,6 @@
 // se não estiver, cai nos endereços IPTV de reserva.
 // É o caso da Band ao vivo (Band Jornalismo).
 // ============================================================
-// Números livres (buracos de propósito, canais retirados em 2027-01-01):
-// 22, 25, 26, 32, 36, 41, 42, 43, 50, 52, 54, 63, 67, 68, 69, 71, 75, 78, 80, 81, 82, 83, 85, 88, 92, 97, 105, 107, 108, 109, 110, 118, 123, 125, 128, 129, 147, 152, 153, 160, 162, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 188, 194, 215, 220, 230, 231, 233, 234, 235, 237, 239, 240, 262, 266, 267, 269, 271, 272, 274, 279, 282, 285, 286, 288, 290, 291, 293, 294, 297, 303, 304, 309, 310, 315, 316, 317, 318, 319, 320, 322, 323, 324, 325, 326, 330, 332, 334, 337, 338, 339, 340, 341, 343, 344, 349, 350, 370, 371, 378, 380, 381, 387, 397, 405, 406, 412, 415, 417, 418, 419, 421, 422, 423, 426, 433, 439, 441, 442, 443, 444, 452, 454, 462, 467, 470, 484, 485, 494, 495, 496, 497, 647
-// Pode usar qualquer um desses números para um canal novo.
 registrarIPTV([
   { numero: 1, nome: "Novo Tempo",
     youtube: "l2_O7pDT0Fg",
@@ -59,10 +56,6 @@ registrarIPTV([
     enderecos: ["https://f5842579ff984c1c98d63b8d789673eb.msvdn.net/live/S27391994/HVvPMzy/playlist.m3u8"] },
   { numero: 27, nome: "Canal Gov",
     enderecos: ["https://canalgov-stream.ebc.com.br/index.m3u8"] },
-  { numero: 28, nome: "Catve FM",
-    enderecos: ["https://5b33b873179a2.streamlock.net:1443/radiocamera/livestream/playlist.m3u8"] },
-  { numero: 29, nome: "Chroma TV",
-    enderecos: ["https://5c483b9d1019c.streamlock.net/8054/8054/playlist.m3u8"] },
   { numero: 30, nome: "CINDIE TV",
     enderecos: ["https://cc-hqw8u5r1nshjc.akamaized.net/scheduler/scheduleMaster/352.m3u8"] },
   { numero: 31, nome: "Conecta Mais TV",

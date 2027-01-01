@@ -1,9 +1,9 @@
 registrarCanal({
   numero: 11,
-  nome: "Chaves e Chapolin 24h",
+  nome: "Chaves e Chapolin",
   programas: [
     {
-      nome: "Chaves e chapolin 24h",
+      nome: "Chaves e chapolin",
       tipo: "infantil",
       dias: ["TODOS"],
       epoca: "Anos 2000",
