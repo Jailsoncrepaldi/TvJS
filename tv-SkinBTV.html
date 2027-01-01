@@ -1,0 +1,1800 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>TV JS</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%23111'/%3E%3Ctext x='50' y='66' font-size='52' text-anchor='middle' fill='%23fff' font-family='sans-serif' font-weight='bold'%3ETV%3C/text%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#05070d;color:#fff;overflow:hidden;
+  font-family:"Segoe UI",system-ui,Arial,sans-serif;font-size:20px}
+#tela{position:fixed;inset:0;background:#000;overflow:hidden}
+#tela video,#yt,#yt iframe{position:absolute;inset:0;width:100%;height:100%;
+  border:0;background:#000}
+/* Titulo com degrade no topo e do player do YouTube: nao existe
+   parametro oficial para desligar (showinfo foi removido e
+   modestbranding nao tira o titulo). Tecnica replicada da TV90
+   (arquivo canal90tv.html que o Jailson mandou): o iframe fica
+   MUITO mais largo que a tela (400%), centralizado, entao o
+   titulo no canto superior esquerdo e os icones do canto
+   superior direito caem fora da area visivel, e o degrade que
+   acompanha os dois some do centro. A altura fica 102%, quase
+   nao corta topo/baixo nem deforma. Quando a proporcao do
+   video e conhecida (oEmbed, com cache), entra o encaixe sem
+   corte: iframe na largura exata do video e o dobro da altura,
+   subido metade, entao o topo do player fica acima da tela e
+   o video entra inteiro, so com barra preta lateral em video
+   4:3. No Normal nao tem truque: player inteiro, com
+   controles. O <video> do IPTV tambem nao leva truque. */
+body.tv-real #yt iframe{width:400%;height:102%;left:-150%;top:0;
+  right:auto;bottom:auto;pointer-events:none;max-width:none}
+@media (hover:none) and (pointer:coarse){
+  body.tv-real #yt iframe{height:122%;top:-17%}
+}
+body.tv-real #yt.sem-corte iframe{width:var(--nc-w) !important;
+  height:var(--nc-h) !important;left:var(--nc-l) !important;
+  top:var(--nc-t) !important;clip-path:var(--nc-clip,none)}
+/* A camada do YouTube comeca escondida: se ela ficar por cima
+   do <video>, canal IPTV toca so o som atras do fundo preto. */
+#yt{display:none}
+/* Escudo sobre o video nos modos de TV real (Classico, Ao vivo,
+   Kids, Musica): impede clique no player do YouTube, sem pause,
+   sem avancar, sem barra de progresso. No Normal ele some. */
+#escudo{position:absolute;inset:0;z-index:3;display:none}
+body.tv-real #escudo{display:block}
+/* OSD verde sobre o video, some sozinho. Bloco FIXO no topo
+   esquerdo: numero em linha propria, sempre no mesmo lugar;
+   nome EMBAIXO, de qualquer comprimento, sem mover o numero. */
+#osd{position:absolute;top:22px;left:26px;z-index:5;width:min(74vw,780px);
+  text-align:left;pointer-events:none;transition:opacity .35s;
+  font-family:Consolas,"Courier New",monospace;color:#39ff6a;
+  text-shadow:0 2px 10px #000,0 1px 3px #000}
+#osd .num{display:block;font-size:clamp(56px,10vw,104px);font-weight:900;line-height:1}
+#osd .nome{display:block;margin-top:4px;font-size:clamp(26px,4.5vw,44px);
+  font-weight:700;line-height:1.15;text-transform:uppercase;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#osd .prog{display:block;margin-top:4px;font-size:clamp(17px,2.4vw,24px);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#osdInfo{position:absolute;top:22px;right:26px;z-index:5;text-align:right;
+  pointer-events:none;transition:opacity .35s;
+  font-family:Consolas,"Courier New",monospace;color:#39ff6a;
+  font-size:clamp(24px,4vw,40px);font-weight:700;text-shadow:0 2px 10px #000}
+#digitos{position:absolute;top:22px;right:26px;z-index:9;display:none;
+  font-family:Consolas,"Courier New",monospace;color:#39ff6a;
+  font-size:clamp(56px,10vw,104px);font-weight:900;line-height:1;
+  text-shadow:0 2px 10px #000;pointer-events:none}
+#avisoCanal{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  z-index:9;display:none;max-width:92vw;text-align:center;pointer-events:none;
+  background:rgba(0,0,0,.85);border:2px solid #39ff6a;border-radius:18px;
+  padding:26px 38px;font-size:clamp(34px,6vw,60px);font-weight:900;line-height:1.15}
+#aviso{position:absolute;inset:0;z-index:4;display:none;place-items:center;
+  text-align:center;background:#000;padding:28px}
+#aviso .grande{font-size:clamp(34px,6vw,60px);font-weight:900;
+  font-family:Consolas,"Courier New",monospace;color:#39ff6a;text-transform:uppercase}
+#aviso p{font-size:24px;color:#dfe6ff}
+/* Barra de botoes fisicos: sempre no mesmo lugar, some parada. */
+#barra{position:absolute;left:0;right:0;bottom:0;z-index:6;display:flex;
+  gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;
+  padding:14px 16px;transition:opacity .35s;
+  background:linear-gradient(transparent,rgba(0,0,0,.9))}
+#barra button{font:inherit;font-size:19px;font-weight:800;letter-spacing:.04em;
+  background:#161c2e;color:#fff;border:1px solid #3a4568;border-radius:12px;
+  padding:13px 20px;cursor:pointer;text-transform:uppercase}
+#barra button:hover,#barra button:focus{background:#24304f;outline:2px solid #39ff6a}
+#btnLiga{color:#ff5d5d}
+#relogio{font-family:Consolas,monospace;font-size:24px;font-weight:700;color:#39ff6a;margin-left:8px}
+#btnSairTela{display:none}
+body.tela-cheia #btnSairTela{display:block}
+body.tela-cheia #relogio{display:none}
+#som{position:absolute;right:20px;top:86px;z-index:7;display:none;font:inherit;
+  font-size:21px;font-weight:700;background:#161c2e;color:#fff;
+  border:1px solid #3a4568;border-radius:12px;padding:12px 18px;cursor:pointer}
+.oculto{opacity:0!important;pointer-events:none!important}
+/* MENU: OSD azul royal preenchendo a tela, titulo verde no topo,
+   grade de cartoes grandes azul-marinho, item sob cursor acende. */
+#menu{position:absolute;inset:0;z-index:8;display:none;overflow:auto;
+  background:linear-gradient(180deg,rgba(18,38,170,.88),rgba(10,23,112,.92));padding:34px 40px 30px}
+#menu.aberto{display:block}
+#menuTitulo{font-family:Consolas,"Courier New",monospace;color:#39ff6a;
+  font-size:clamp(30px,5vw,48px);font-weight:900;text-transform:uppercase;
+  margin:0 0 6px;text-shadow:0 2px 8px rgba(0,0,0,.6)}
+#menuSub{color:#cdd8ff;font-size:20px;margin:0 0 10px}
+#menu h3{color:#9fb4ff;font-size:17px;letter-spacing:.16em;
+  text-transform:uppercase;margin:26px 0 12px}
+.grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.cartao{font:inherit;text-align:left;background:#0a1440;color:#fff;
+  border:2px solid #2b3f9e;border-radius:16px;padding:22px 20px;cursor:pointer;
+  font-size:24px;font-weight:800;text-transform:uppercase;line-height:1.2}
+.cartao small{display:block;margin-top:6px;font-size:17px;font-weight:500;
+  color:#b9c7ff;text-transform:none}
+.cartao:hover,.cartao:focus{background:#1b2f8f;border-color:#39ff6a;outline:3px solid #39ff6a;outline-offset:2px}
+.cartao.atual{border-color:#39ff6a;background:#12351f}
+.cartao .numCanal{color:#39ff6a;font-family:Consolas,monospace}
+#menuRodape{margin-top:30px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#menuRodape button{font:inherit;font-size:18px;font-weight:700;background:#0a1440;
+  color:#fff;border:2px solid #2b3f9e;border-radius:12px;padding:11px 22px;
+  cursor:pointer;text-transform:uppercase}
+#menuRodape button:hover{border-color:#39ff6a;background:#1b2f8f}
+#menuRodape span{color:#9fb4ff;font-size:17px}
+@media (max-width:640px){#menu{padding:22px 16px}.grade{grid-template-columns:1fr 1fr}
+  #barra button{padding:11px 13px;font-size:17px}}
+/* v25 mobile no Normal: o player do YouTube fica com os toques
+   (pause, avancar), mas uma faixa no topo da tela e da TV:
+   tocar nela traz a barra de controles de volta, sem brigar
+   com o player. No toque, a barra fica mais tempo e os
+   botoes maiores, faceis de acertar com o dedo. */
+#faixaTopo{position:absolute;top:0;left:0;right:0;height:64px;z-index:6;
+  display:none}
+body:not(.tv-real) #faixaTopo{display:block}
+@media (hover:none) and (pointer:coarse){
+  #barra{padding-bottom:26px}
+  #barra button{padding:16px 20px;font-size:19px}
+  /* barra sumida nao pode engolir o primeiro toque: o botao
+     continua tocavel e o toque ja troca de canal */
+  #barra.oculto button{pointer-events:auto!important}
+}
+
+/* Player invisivel ate tocar de verdade, como na TV90
+   (tv90-pre/tv90-wait): o quadrado de play, a miniatura e o
+   titulo com degrade do YouTube nunca aparecem. Chiado cobre
+   a troca e so revela no estado PLAYING, com a proporcao ja
+   conhecida ou apos a espera de seguranca. */
+body.tv-real #yt{opacity:0;transition:opacity .25s}
+body.tv-real #yt.tocando{opacity:1}
+#chiado{position:absolute;inset:0;width:100%;height:100%;z-index:7;display:none;pointer-events:none;image-rendering:pixelated}
+#chiado.ligado{display:block}
+</style>
+</head>
+<body>
+<div id="tela">
+  <video id="vid" playsinline></video>
+  <div id="yt"></div>
+  <div id="escudo"></div>
+  <div id="faixaTopo"></div>
+  <canvas id="chiado" width="160" height="120"></canvas>
+  <div id="aviso"><div><div class="grande" id="avisoTitulo">Carregando os canais...</div><p id="avisoTexto">Um instante.</p><p id="linkSkin" style="display:none"><a href="tv-skin90.html" style="color:#39ff6a">Para trocar para a skin nostálgica clique aqui</a></p></div></div>
+  <div id="osd"><div class="num" id="osdNum"></div><div class="nome" id="osdNome"></div><div class="prog" id="osdProg"></div></div>
+  <div id="osdInfo"></div>
+  <div id="digitos"></div><div id="avisoCanal"></div>
+  <button id="som">Clique para ativar o som</button>
+  <nav id="menu"></nav>
+  <div id="barra">
+    <button id="btnLiga">Desl</button>
+    <button id="btnVolMenos">Vol −</button><button id="btnVolMais">Vol +</button>
+    <button id="btnMenu">Menu</button>
+    <button id="btnInfo" title="Informação">i</button>
+    <button id="btnAnt">Canal −</button><button id="btnProx">Canal +</button>
+    <button id="btnTela">Tela cheia</button>
+    <button id="btnSairTela">×</button>
+    <span id="relogio"></span>
+  </div>
+</div>
+<script src="js/nucleo.js"></script>
+<script src="js/indice.js"></script>
+<script>
+"use strict";
+var CANAIS = [], IPTV = [];
+function registrarCanal(c) {
+  (c.programas || []).forEach(function(p){
+    p.videos = (p.videos || []).filter(function(v){
+      return !(v.titulo === "NA" && v.duracao === 0); });
+  });
+  c.iptv = false; CANAIS.push(c); }
+function registrarIPTV(lista) { lista.forEach(function(c){ c.iptv = true; IPTV.push(c); }); }
+var $ = function(id){ return document.getElementById(id); };
+var debug = false; /* modo debug: desligado por padrao; ligado, a informacao mostra tapa-buraco e detalhes de adm */
+var infoAtual = { programa: "", tapa: false };
+var ligada = false, modo = "aovivo", epoca = "todas", indiceCanal = 0;
+var ytPlayer = null, hls = null, timer = null, timerTentativa = null;
+var volume = +(localStorage.getItem("tv-vol") || 80), mudo = false;
+var sorteioClassico = {}, poolAtual = [], indicePool = 0, sequencia = null;
+var errosSeguidos = 0;
+var errosTapa = 0; /* erros no tapa-buraco: 10 e fora do ar */
+var errosIncorporacao = 0; /* v35: incorporacao proibida (101/150) seguida; 5 e cai no tapa-buraco */
+var slotMorto = {}; /* v35: programa que nao toca nesta hora, por canal|programa|data hora */
+var falhasVideo = {}; /* v35: falhas seguidas do mesmo video no Ao vivo */
+var tapaAtual = {}; /* clipe tapa-buraco no ar, por canal: sair e
+  voltar no Ao vivo continua o mesmo video, no ponto do relogio,
+  ate ele acabar; so depois a TV tenta o programa normal de novo */
+var geracao = 0; /* troca de canal invalida erro atrasado do anterior */
+var MODOS = [
+  { id:"normal",   nome:"Normal",   desc:"Escolher programa e episódio" },
+  { id:"classico", nome:"Clássico", desc:"Programas sorteados, como TV real" },
+  { id:"aovivo",   nome:"Ao vivo",  desc:"Grade por dia e hora, IPTV junto" },
+  { id:"kids",     nome:"Kids",     desc:"Só desenhos, de todos os canais" },
+  { id:"musica",   nome:"Música",   desc:"Só videoclipes, um atrás do outro" }
+];
+var EPOCAS = [
+  { id:"todas", nome:"Todas" }, { id:"anos 80", nome:"Anos 80" },
+  { id:"anos 90", nome:"Anos 90" }, { id:"anos 2000", nome:"Anos 2000" }
+];
+function todosCanais() {
+  return CANAIS.concat(IPTV).sort(function(a,b){
+    return (a.numero == null ? 999 : a.numero) - (b.numero == null ? 999 : b.numero);
+  });
+}
+function canalAtual() { var l = todosCanais(); return l[indiceCanal % l.length]; }
+function fmtHora(h){ return String(h).padStart(2,"0") + ":00"; }
+function esc(t){ return String(t||"").replace(/[&<>"]/g,function(c){
+  return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+function embaralhar(a){ for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));
+  var t=a[i];a[i]=a[j];a[j]=t;} return a; }
+function tvReal(){ return modo !== "normal"; }
+function aplicarModoVisual(){
+  document.body.classList.toggle("tv-real", tvReal());
+  var v = $("vid"); if (v) v.controls = !tvReal();
+  if (window.ajustarYt) ajustarYt();
+}
+
+/* ---------- OSD e barra ---------- */
+var timerOcultar = null, timerInfo = null;
+function mostrarBarra() {
+  $("barra").classList.remove("oculto");
+  document.body.style.cursor = "";
+  clearTimeout(timerOcultar);
+  var espera = window.matchMedia &&
+    matchMedia("(hover:none) and (pointer:coarse)").matches ? 6000 : 3500;
+  timerOcultar = setTimeout(function(){
+    if (!$("menu").classList.contains("aberto")) {
+      $("barra").classList.add("oculto");
+      $("osd").classList.add("oculto");
+      document.body.style.cursor = "none";
+    }
+  }, espera);
+}
+function osd(canal, prog) {
+  $("osdNum").textContent = canal && canal.numero != null ? canal.numero : "";
+  $("osdNome").textContent = canal ? canal.nome : "";
+  $("osdProg").textContent = prog || "";
+  $("osd").classList.remove("oculto");
+  mostrarBarra();
+}
+function osdInfo(texto) {
+  var el = $("osdInfo");
+  el.textContent = texto; el.classList.remove("oculto");
+  clearTimeout(timerInfo);
+  timerInfo = setTimeout(function(){ el.classList.add("oculto"); }, 2200);
+  mostrarBarra();
+}
+function mostrarInformacao() {
+  var canal = canalAtual();
+  var texto = infoAtual.programa || "Sem programa no ar";
+  if (debug && infoAtual.tapa) texto += " (tapa-buraco)";
+  osd(canal, texto);
+  osdInfo(texto.toUpperCase());
+}
+function nomeModo(id){ var m = MODOS.filter(function(x){return x.id===id;})[0];
+  return m ? m.nome : id; }
+
+/* ---------- som e volume ---------- */
+function aplicarVolume() {
+  var v = $("vid");
+  if (v) { v.muted = mudo; v.volume = volume / 100; }
+  if (ytPlayer && ytPlayer.setVolume) {
+    try {
+      if (mudo) ytPlayer.mute(); else ytPlayer.unMute();
+      ytPlayer.setVolume(volume);
+    } catch(e){}
+  }
+}
+function ativarSom() {
+  if (mudo) return;
+  $("som").style.display = "none";
+  aplicarVolume();
+}
+function mudarVolume(delta) {
+  if (!ligada) return;
+  volume = Math.max(0, Math.min(100, volume + delta));
+  if (volume > 0) mudo = false;
+  localStorage.setItem("tv-vol", volume);
+  aplicarVolume();
+  osdInfo(mudo || volume === 0 ? "MUDO" : "VOL " + volume);
+}
+function alternarMudo() {
+  if (!ligada) return;
+  mudo = !mudo; aplicarVolume();
+  osdInfo(mudo ? "MUDO" : "VOL " + volume);
+}
+
+/* ---------- parar / players ---------- */
+function garantirYtFrame() {
+  var f = $("ytFrame");
+  if (!f) {
+    f = document.createElement("div"); f.id = "ytFrame";
+    f.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
+    $("yt").appendChild(f);
+  }
+  return f;
+}
+function parar() {
+  geracao++;
+  clearTimeout(timer); clearTimeout(timerTentativa); clearInterval(timerLive);
+  var v = $("vid");
+  if (hls) { try{hls.destroy()}catch(e){} hls = null; }
+  if (ytPlayer && ytPlayer.destroy) { try{ytPlayer.destroy()}catch(e){} ytPlayer = null; }
+  if (v) { try{v.pause()}catch(e){} v.removeAttribute("src");
+           v.onplaying = null; v.onerror = null; v.onended = null;
+           v.onloadedmetadata = null; v.style.display = "block"; }
+  var f = garantirYtFrame(); if (f.tagName === "DIV") f.innerHTML = "";
+  f.style.display = "none";
+  $("yt").style.display = "none";
+  $("aviso").style.display = "none";
+}
+function carregarScript(src) {
+  return new Promise(function(res, rej){
+    var s = document.createElement("script"); s.src = src;
+    s.onload = res; s.onerror = rej; document.head.appendChild(s);
+  });
+}
+function foraDoAr(canal, texto) {
+  parar(); pararChiado(); osd(canal, "");
+  $("linkSkin").style.display = "none";
+  $("avisoTitulo").textContent = "Fora do ar no momento";
+  $("avisoTexto").textContent = texto || "";
+  $("aviso").style.display = "grid";
+  mostrarBarra();
+}
+/* YouTube: nos modos de TV real, controls desligados e escudo por
+   cima. So no Normal aparecem pause, avancar e barra de progresso. */
+/* Tapa-buraco no ar tem continuidade de TV ao vivo: guarda o
+   video e a hora em que ele comecou, por canal. Trocar de canal
+   e voltar retoma o mesmo clipe no ponto em que ele estaria,
+   sem tentar o programa normal antes de o clipe acabar. */
+function chaveTapa(canal) { return canal.numero + "|" + canal.nome; }
+function guardarTapa(canal, programa, video, ponto) {
+  var duracao = video.duracao || 600;
+  var inicio = Date.now() - Math.max(0, ponto || 0) * 1000;
+  tapaAtual[chaveTapa(canal)] = { programa: programa, video: video,
+    inicio: inicio, fim: inicio + duracao * 1000 };
+}
+function tapaGuardado(canal) {
+  var g = tapaAtual[chaveTapa(canal)];
+  if (!g) return null;
+  var agora = Date.now();
+  if (agora >= g.fim) { delete tapaAtual[chaveTapa(canal)]; return null; }
+  return { programa: g.programa, video: g.video,
+    ponto: (agora - g.inicio) / 1000, restante: (g.fim - agora) / 1000 };
+}
+function limparTapa(canal, video) {
+  var g = tapaAtual[chaveTapa(canal)];
+  if (g && (!video || (video.id && g.video.id === video.id) ||
+             (video.url && g.video.url === video.url)))
+    delete tapaAtual[chaveTapa(canal)];
+}
+function tocarTapaGuardado(canal, guardado) {
+  function acabou() {
+    limparTapa(canal, guardado.video);
+    if (!ligada) return;
+    if (modo === "kids" || modo === "musica") { indicePool++; tocarPool(); }
+    else if (canalAtual() === canal) sintonizar();
+  }
+  tocarVideo(guardado.video, guardado.ponto, acabou, canal,
+    guardado.programa.nome + " (tapa-buraco)", null, true);
+  clearTimeout(timer);
+  timer = setTimeout(acabou, Math.max(2, guardado.restante) * 1000);
+}
+/* Erro seguido no programa: em vez de fora do ar, toca um
+   video do tapa-buraco do canal e depois tenta de novo. */
+function tocarTapaBuraco(canal) {
+  if (errosTapa >= 10) return false;
+  var guardado = tapaGuardado(canal);
+  if (guardado) { tocarTapaGuardado(canal, guardado); return true; }
+  var tapas = (canal.programas || []).filter(function(p){
+    return p.videos && p.videos.length &&
+      p.hora === undefined && !p.horas;
+  });
+  if (!tapas.length) return false;
+  var prog = tapas[Math.floor(Math.random() * tapas.length)];
+  var video = prog.videos[Math.floor(Math.random() * prog.videos.length)];
+  errosSeguidos = 0;
+  guardarTapa(canal, prog, video, 0);
+  tocarTapaGuardado(canal, tapaGuardado(canal));
+  return true;
+}
+/* Encaixe do iframe do YouTube sem corte, tecnica da TV90:
+   sabendo a proporcao do video (oEmbed do YouTube, guardada em
+   cache), o iframe ganha a largura exata do video e o dobro da
+   altura, subido metade: o video, centrado no iframe, ocupa a
+   tela inteira e o titulo com degrade fica acima dela. Sem a
+   proporcao ainda, vale o iframe largo de 400% do CSS. */
+var ytRatioCache = {}, ytRatioAtual = 0, ytRatioVideo = "";
+function ajustarYt(){
+  var yt = $("yt");
+  if (!yt) return;
+  if (!tvReal() || !ytRatioAtual) { yt.classList.remove("sem-corte"); return; }
+  var W = yt.clientWidth, H = yt.clientHeight;
+  if (!W || !H) { yt.classList.remove("sem-corte"); return; }
+  var h = H, w = H * ytRatioAtual;
+  if (w > W) { w = W; h = W / ytRatioAtual; }
+  var pad = Math.round(h), s = yt.style; /* topo do player uma tela inteira acima: titulo e sombra fora */
+  s.setProperty("--nc-w", Math.round(w) + "px");
+  s.setProperty("--nc-h", (Math.round(h) + 2 * pad) + "px");
+  s.setProperty("--nc-l", Math.round((W - w) / 2) + "px");
+  s.setProperty("--nc-t", (Math.round((H - h) / 2) - pad) + "px");
+  s.setProperty("--nc-clip", "inset(" + pad + "px 0 " + pad + "px 0)");
+  yt.classList.add("sem-corte");
+}
+var ytTocando = false, ytInicioEspera = 0, timerRevelar = null;
+function revelarYt(){
+  var yt = $("yt"); if (!yt) return;
+  if (!tvReal()) { yt.classList.add("tocando"); pararChiado(); return; }
+  if (ytTocando && (ytRatioAtual || Date.now() - ytInicioEspera > 2500)) {
+    yt.classList.add("tocando"); pararChiado();
+  }
+}
+function esconderYt(){
+  ytTocando = false; ytInicioEspera = Date.now();
+  var yt = $("yt"); if (yt) yt.classList.remove("tocando");
+  clearTimeout(timerRevelar);
+  timerRevelar = setTimeout(revelarYt, 2600);
+  if (tvReal()) chiado(4000); /* chiado cobre ate revelar */
+}
+function prepararYt(id, normal){
+  ytRatioVideo = normal ? "" : (id || "");
+  ytRatioAtual = (!normal && id && ytRatioCache[id]) || 0;
+  ajustarYt();
+  if (normal || !id || ytRatioAtual || !window.fetch) return;
+  fetch("https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=" +
+        encodeURIComponent(id) + "&format=json")
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(d){
+      if (d && d.width > 0 && d.height > 0) {
+        ytRatioCache[id] = d.width / d.height;
+        if (id === ytRatioVideo) { ytRatioAtual = ytRatioCache[id]; ajustarYt(); revelarYt(); }
+      }
+    }).catch(function(){});
+}
+window.addEventListener("resize", ajustarYt);
+document.addEventListener("fullscreenchange", function(){
+  setTimeout(ajustarYt, 150);
+});
+/* v25: fonte nova, o Internet Archive (e qualquer MP4 direto).
+   Video com campo url toca no player comum da pagina, sem
+   trava de incorporacao; video com id continua no YouTube.
+   A regra de erro e a mesma dos dois lados. */
+/* v35: no Ao vivo, "pular" recalcula a grade pelo relogio e
+   cai no MESMO video morto (caso Black Kamen Rider: tela preta
+   sem sair do lugar). Quando o video nao tem conserto nesta
+   hora, marca o slot como morto: cai no tapa-buraco do canal
+   ate virar a hora; sem tapa-buraco, fora do ar com aviso e
+   nova tentativa em 60s (na hora seguinte o slot muda). */
+function chaveSlot(canal, nomePrograma) {
+  var d = new Date();
+  return canal.numero + "|" + nomePrograma + "|" +
+    d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate() +
+    " " + d.getHours();
+}
+function desistirSlot(canal, nomePrograma) {
+  slotMorto[chaveSlot(canal, nomePrograma)] = true;
+  if (tocarTapaBuraco(canal)) return;
+  foraDoAr(canal, "O programa " + nomePrograma +
+    " não toca incorporado agora. Volta na próxima hora da grade.");
+  clearTimeout(timer);
+  timer = setTimeout(function(){
+    if (ligada && modo === "aovivo" && canalAtual() === canal)
+      sintonizarAoVivo(canal);
+  }, 60000);
+}
+function tocarVideo(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa) {
+  var nomeLimpo = String(programa || "").replace(/ \(tapa-buraco\)$/, "");
+  infoAtual = { programa: nomeLimpo,
+    tapa: !!ehTapa || /\(tapa-buraco\)$/.test(String(programa || "")) };
+  programa = nomeLimpo + (debug && infoAtual.tapa ? " (tapa-buraco)" : "");
+  if (video && video.url && !video.id)
+    return tocarUrl(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa);
+  return tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa);
+}
+function tocarUrl(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa) {
+  parar(); $("yt").style.display = "none";
+  var v = $("vid"), minhaGeracao = geracao, tocou = false;
+  v.style.display = "block";
+  v.controls = !tvReal();
+  function falhou() {
+    if (minhaGeracao !== geracao || !ligada) return;
+    clearTimeout(timerTentativa);
+    errosSeguidos++;
+    if (ehTapa) { errosTapa++; limparTapa(canal, video); }
+    if (ehTapa && errosTapa < 10) tocarTapaBuraco(canal);
+    else if (aoTerminar && (aoTocar || errosSeguidos < 8)) aoTerminar();
+    else if (!tocarTapaBuraco(canal))
+      foraDoAr(canal, "Este vídeo não tocou agora. Troque de canal ou tente de novo daqui a pouco.");
+  }
+  /* Archive lento nao e arquivo morto: 25s para comecar a tocar. */
+  timerTentativa = setTimeout(function(){ if (!tocou) falhou(); }, 25000);
+  v.onplaying = function() {
+    if (minhaGeracao !== geracao) return;
+    tocou = true; clearTimeout(timerTentativa);
+    errosSeguidos = 0; errosTapa = 0; pararChiado();
+    v.muted = mudo; v.volume = volume / 100;
+    if (!mudo && v.muted) $("som").style.display = "block";
+    if (aoTocar) aoTocar();
+  };
+  v.onerror = function(){ if (!tocou) falhou(); };
+  v.onended = function() {
+    if (minhaGeracao === geracao && aoTerminar) aoTerminar();
+  };
+  v.onloadedmetadata = function() {
+    if (minhaGeracao !== geracao) return;
+    if (ponto > 0 && v.duration && ponto < v.duration - 2) {
+      try { v.currentTime = ponto; } catch(e){}
+    }
+  };
+  v.src = video.url;
+  v.muted = true;
+  var promessa = v.play(); if (promessa && promessa.catch) promessa.catch(function(){});
+  osd(canal, programa + (video.titulo ? " — " + video.titulo : ""));
+}
+function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa) {
+  parar(); $("vid").style.display = "none"; $("yt").style.display = "block";
+  var f = garantirYtFrame(); f.style.display = "block";
+  var normal = !tvReal();
+  prepararYt(video.id, normal);
+  if (normal) { $("yt").classList.add("tocando"); pararChiado(); }
+  else esconderYt();
+  var minhaGeracao = geracao, tocouYt = false, viuPlaying = false;
+  function falhouYt() {
+    if (minhaGeracao !== geracao || tocouYt) return;
+    clearTimeout(timerTentativa);
+    errosSeguidos++;
+    if (modo === "aovivo" && !ehTapa && !canal.iptv) {
+      falhasVideo[video.id] = (falhasVideo[video.id] || 0) + 1;
+      if (falhasVideo[video.id] >= 2) {
+        falhasVideo[video.id] = 0;
+        return desistirSlot(canal,
+          String(programa || "").replace(/ \(tapa-buraco\)$/, ""));
+      }
+    }
+    if (ehTapa) { errosTapa++; limparTapa(canal, video); }
+    if (ehTapa && errosTapa < 10) tocarTapaBuraco(canal);
+    else if (aoTerminar) aoTerminar();
+    else if (!tocarTapaBuraco(canal))
+      foraDoAr(canal, "Este vídeo não tocou agora. Troque de canal ou tente de novo daqui a pouco.");
+  }
+  /* vigia v36: video que nem toca nem da erro (tela preta
+     para sempre) continua saindo, mas o prazo nao e mais
+     8s cegos desde a chamada. No celular, no Ao vivo, o
+     video carregava certo e era morto mesmo assim: comeca
+     perto do prazo, busca o ponto da grade devagar ou esta
+     em buffering bem na amostra de 2s, e a exigencia
+     tempo > ponto+2 em estado PLAYING nao fechava a tempo.
+     Agora quem confirma e o tempo ANDANDO de verdade (avanco
+     entre amostras, em PLAYING ou BUFFERING), sinal de vida
+     (buffering antes de tocar) estica o prazo ate 30s, e no
+     vencimento ele reconfere antes de matar: tocando nao
+     troca. Sem sinal nenhum, sai em 10s; PLAYING com tempo
+     congelado (tela preta de verdade) sai 8s depois do
+     primeiro PLAYING. Aba escondida ou timer atrasado do
+     celular nao contam como falha. */
+  var inicioVigia = Date.now(), ultimoSample = inicioVigia,
+      prazoVigia = 10000, primeiroTempo = null, tempoMax = -1,
+      primeiroPlaying = 0;
+  function confirmarYt(vigiaYt) {
+    tocouYt = true; errosIncorporacao = 0;
+    falhasVideo[video.id] = 0; clearInterval(vigiaYt);
+  }
+  var vigiaYt = setInterval(function(){
+    if (minhaGeracao !== geracao) { clearInterval(vigiaYt); return; }
+    var agora = Date.now(), decorrido = agora - inicioVigia;
+    if (document.hidden || agora - ultimoSample > 3000) {
+      /* celular dormiu/escondeu a aba: esse tempo nao e falha */
+      inicioVigia += agora - ultimoSample;
+      decorrido = agora - inicioVigia;
+    }
+    ultimoSample = agora;
+    var t = null, estado = null;
+    try {
+      if (ytPlayer && ytPlayer.getCurrentTime) {
+        t = ytPlayer.getCurrentTime();
+        estado = ytPlayer.getPlayerState();
+      }
+    } catch(e){}
+    if (estado === 1) {
+      viuPlaying = true;
+      if (!primeiroPlaying) primeiroPlaying = decorrido;
+    }
+    if (t != null && t > tempoMax) tempoMax = t;
+    if (primeiroTempo == null && viuPlaying && t != null)
+      primeiroTempo = t;
+    var avancou = primeiroTempo != null &&
+      tempoMax - primeiroTempo >= 1;
+    if (avancou || (t != null && t > (ponto || 0) + 2 &&
+        (estado === 1 || estado === 3)))
+      return confirmarYt(vigiaYt);
+    if (estado === 3 && !viuPlaying)
+      /* carregando no celular lento nao e video morto */
+      prazoVigia = Math.min(30000,
+        Math.max(prazoVigia, decorrido + 8000));
+    if (primeiroPlaying)
+      prazoVigia = Math.max(prazoVigia, primeiroPlaying + 8000);
+    if (decorrido >= prazoVigia) {
+      /* reconferencia final: tocando de verdade nao troca */
+      if (estado === 1 && primeiroTempo != null &&
+          tempoMax - primeiroTempo >= 0.3)
+        return confirmarYt(vigiaYt);
+      clearInterval(vigiaYt); falhouYt();
+    }
+  }, 1000);
+  function criar() {
+    if (!ligada || minhaGeracao !== geracao) return;
+    ytPlayer = new YT.Player("ytFrame", {
+      /* O YouTube exige identificacao da pagina (Referer) para
+         tocar incorporado; sem isso, video de musica da erro
+         153 e nao toca, como na TV90 do Nogy que manda o origin. */
+      videoId: video.id,
+      playerVars: { autoplay: 1, mute: ligada ? 0 : 1, start: Math.floor(ponto || 0),
+        controls: normal ? 1 : 0, disablekb: normal ? 0 : 1,
+        fs: normal ? 1 : 0, rel: 0, playsinline: 1, modestbranding: 1,
+        iv_load_policy: 3, hl: 'pt-BR', cc_lang_pref: 'pt-BR', origin: location.origin },
+      events: {
+        onReady: function(e){ e.target.playVideo(); },
+        onStateChange: function(e){
+          if (minhaGeracao !== geracao) return;
+          if (e.data === YT.PlayerState.PLAYING) {
+            viuPlaying = true;
+            /* nao marca tocou aqui: quem confirma e o vigia,
+               vendo o tempo andar */
+            errosSeguidos = 0; errosTapa = 0;
+            ytTocando = true; revelarYt();
+            if (aoTocar) aoTocar();
+            try { if (!mudo) { e.target.unMute(); e.target.setVolume(volume); } }
+            catch(err){}
+            if (!mudo && e.target.isMuted && e.target.isMuted())
+              $("som").style.display = "block";
+          }
+          if (e.data === YT.PlayerState.ENDED && aoTerminar &&
+              minhaGeracao === geracao) aoTerminar();
+        },
+        onError: function(e){
+          if (minhaGeracao !== geracao) return;
+          if (tocouYt) {
+            /* tocou de verdade e so depois deu erro: ressincroniza
+               sem contar como falha do slot */
+            if (ehTapa && errosTapa < 10) tocarTapaBuraco(canal);
+            else if (aoTerminar) aoTerminar();
+            else if (!tocarTapaBuraco(canal))
+              foraDoAr(canal, "Este vídeo não tocou agora. Troque de canal ou tente de novo daqui a pouco.");
+            return;
+          }
+          errosSeguidos++;
+          /* v35: 101/150 e incorporacao proibida pelo dono do
+             canal. Cinco seguidos quase sempre e o programa
+             inteiro proibido (caso Black Kamen Rider): cai no
+             tapa-buraco em vez de pular episodio morto um a um.
+             Erro comum nao entra nessa conta, entao programa
+             com comeco morto e resto tocando (Zorro do Futuro)
+             continua sendo testado video a video. */
+          if (e && (e.data === 101 || e.data === 150)) {
+            errosIncorporacao++;
+            if (modo === "aovivo" && !ehTapa && !canal.iptv) {
+              errosIncorporacao = 0;
+              return desistirSlot(canal,
+                String(programa || "").replace(/ \(tapa-buraco\)$/, ""));
+            }
+            if (!ehTapa && errosIncorporacao >= 5) {
+              errosIncorporacao = 0;
+              if (tocarTapaBuraco(canal)) return;
+            }
+          } else {
+            errosIncorporacao = 0;
+            if (modo === "aovivo" && !ehTapa && !canal.iptv) {
+              falhasVideo[video.id] = (falhasVideo[video.id] || 0) + 1;
+              if (falhasVideo[video.id] >= 2) {
+                falhasVideo[video.id] = 0;
+                return desistirSlot(canal,
+                  String(programa || "").replace(/ \(tapa-buraco\)$/, ""));
+              }
+            }
+          }
+          if (ehTapa) { errosTapa++; limparTapa(canal, video); }
+          /* Live IPTV (com aoTocar) sempre cai para a reserva.
+             v25: programa nao desiste mais em 8 erros seguidos.
+             Caso real (Zorro do Futuro, 2026-12-27): os 8
+             primeiros videos estavam mortos e os seguintes
+             tocavam, mas a TV ja tinha caido no tapa-buraco.
+             Agora ela testa os videos do programa um a um ate
+             achar um que toque; quem encerra a tentativa e o
+             proprio fluxo (fim da lista, fim da faixa, troca
+             de canal), nao um contador cego. */
+          if (ehTapa && errosTapa < 10) tocarTapaBuraco(canal);
+          else if (aoTerminar) aoTerminar();
+          else if (!tocarTapaBuraco(canal))
+            foraDoAr(canal, "Este vídeo não tocou agora. Troque de canal ou tente de novo daqui a pouco.");
+        }
+      }
+    });
+  }
+  if (window.YT && YT.Player) criar();
+  else {
+    window.onYouTubeIframeAPIReady = criar;
+    carregarScript("https://www.youtube.com/iframe_api").catch(function(){});
+  }
+  osd(canal, programa + (video.titulo ? " — " + video.titulo : ""));
+}
+/* IPTV real: se o canal tiver live do YouTube, tenta ela primeiro;
+   se a live cair, der erro ou nao comecar a tocar, cai para os
+   enderecos IPTV de reserva, na ordem. So mostra fora do ar se a
+   live e todos os enderecos falharem. Endereco http nao toca em
+   pagina https (bloqueio do navegador), entao ele e pulado com
+   aviso honesto. O parametro reserva marca que a live ja foi
+   tentada, para nao voltar para ela em circulo. */
+function tocarIPTV(canal, tentativa, reserva) {
+  tentativa = tentativa || 0;
+  parar(); sequencia = null; osd(canal, "Ao vivo · IPTV");
+  if (canal.youtube && !reserva) {
+    var caiu = false;
+    function cairParaReserva() {
+      if (caiu || !ligada) return;
+      caiu = true; clearTimeout(timerTentativa);
+      tocarIPTV(canal, 0, true);
+    }
+    tocarYouTube({ id: canal.youtube, titulo: "Ao vivo 24 horas" },
+      0, cairParaReserva, canal, canal.nome,
+      function(){ clearTimeout(timerTentativa); });
+    /* Se a live nao comecar a tocar em 14 segundos, tenta a reserva. */
+    timerTentativa = setTimeout(cairParaReserva, 14000);
+    return;
+  }
+  var todos = canal.enderecos || [];
+  var enderecos = todos.filter(function(u){
+    return !(location.protocol === "https:" && /^http:/i.test(u));
+  });
+  if (!enderecos.length) {
+    if (reserva && todos.length) {
+      return foraDoAr(canal, "A live do YouTube caiu e o endereço IPTV " +
+        "de reserva é http, que o navegador bloqueia em página https. " +
+        "Rodando no seu PC em http local a reserva toca.");
+    }
+    if (reserva) {
+      return foraDoAr(canal, "A live do YouTube deste canal caiu agora " +
+        "e ele não tem endereço IPTV de reserva cadastrado.");
+    }
+    return foraDoAr(canal, "O endereço deste canal é http e o navegador " +
+      "bloqueia em página https. Rodando no seu PC em http local ele toca, " +
+      "ou troque por um endereço https no js/iptv.js.");
+  }
+  if (tentativa >= enderecos.length) {
+    return foraDoAr(canal, (reserva
+      ? "A live do YouTube caiu e nenhum endereço IPTV de reserva respondeu agora. "
+      : "Nenhum endereço deste canal respondeu agora. ") +
+      "Canal IPTV cai e volta; tente de novo daqui a pouco.");
+  }
+  var v = $("vid"), url = enderecos[tentativa];
+  v.style.display = "block"; $("yt").style.display = "none";
+  v.controls = !tvReal();
+  var tocou = false, minhaGeracao = geracao;
+  function falhou(){ if (!tocou && ligada && minhaGeracao === geracao) tocarIPTV(canal, tentativa + 1, reserva); }
+  timerTentativa = setTimeout(falhou, 14000);
+  v.onplaying = function(){
+    tocou = true; clearTimeout(timerTentativa); errosSeguidos = 0;
+    v.muted = mudo; v.volume = volume / 100;
+    if (!mudo && v.muted) $("som").style.display = "block";
+  };
+  v.onerror = falhou;
+  function tentar() {
+    v.muted = true;
+    var p = v.play(); if (p && p.catch) p.catch(function(){});
+  }
+  if (v.canPlayType("application/vnd.apple.mpegurl")) { v.src = url; tentar(); }
+  else carregarScript("https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js")
+    .then(function(){
+      if (!ligada || minhaGeracao !== geracao) return;
+      if (window.Hls && Hls.isSupported()) {
+        hls = new Hls();
+        hls.on(Hls.Events.ERROR, function(ev, dados){
+          if (dados && dados.fatal) falhou();
+        });
+        hls.loadSource(url); hls.attachMedia(v); tentar();
+      } else { v.src = url; tentar(); }
+    }).catch(function(){ v.src = url; tentar(); });
+}
+
+/* ---------- grade: Ao vivo, Classico, Kids, Musica, Normal ---------- */
+function tocarPosicao(canal, programa, pos, repetir) {
+  if (!pos) return foraDoAr(canal, "");
+  var limite = Math.min(pos.restanteVideo || 3600, pos.restanteFaixa || 3600);
+  tocarVideo(pos.video, pos.ponto, repetir, canal,
+    programa.nome + (pos.tipo === "tapa-buraco" ? " (tapa-buraco)" : ""));
+  clearTimeout(timer);
+  timer = setTimeout(repetir, Math.max(2, limite) * 1000);
+}
+/* Live do canal do YouTube: se o canal tiver liveCanal (ID UC...)
+   e estiver transmitindo agora, a live entra no lugar dos videos
+   ate a transmissao acabar; sem live, funciona normal com os
+   videos. Exemplo HopeMedia Italia: liveCanal no canal, culto ao
+   vivo aparece sozinho e depois volta pra grade. */
+var timerLive = null;
+function tentarLiveCanal(canal, seguir) {
+  if (!canal.liveCanal) return seguir();
+  parar(); osd(canal, "");
+  var minhaGeracao = geracao;
+  fetch("https://www.youtube.com/oembed?url=" +
+        encodeURIComponent("https://www.youtube.com/channel/" +
+          canal.liveCanal + "/live") + "&format=json")
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(d){
+      if (!ligada || minhaGeracao !== geracao) { canal._liveTentada = false; return; }
+      if (!d) return seguir();
+      parar(); $("vid").style.display = "none";
+      $("yt").style.display = "block";
+      var f = garantirYtFrame(); f.style.display = "block";
+      f.innerHTML = '<iframe src="https://www.youtube.com/embed/' +
+        'live_stream?channel=' + canal.liveCanal +
+        '&autoplay=1&mute=' + (mudo ? 1 : 0) +
+        '&controls=0&rel=0&playsinline=1&modestbranding=1" ' +
+        'style="width:100%;height:100%;border:0" ' +
+        'allow="autoplay; encrypted-media" allowfullscreen></iframe>';
+      $("yt").classList.add("tocando");
+      osd(canal, "AO VIVO agora");
+      clearInterval(timerLive);
+      timerLive = setInterval(function(){
+        if (!ligada || canalAtual() !== canal) {
+          clearInterval(timerLive); return;
+        }
+        fetch("https://www.youtube.com/oembed?url=" +
+              encodeURIComponent("https://www.youtube.com/channel/" +
+                canal.liveCanal + "/live") + "&format=json")
+          .then(function(r){
+            if (!r.ok) { clearInterval(timerLive);
+              if (ligada && modo === "aovivo") sintonizarAoVivo(canal); }
+          }).catch(function(){});
+      }, 60000);
+    }).catch(function(){ if (minhaGeracao === geracao) seguir(); });
+}
+function sintonizarAoVivo(canal) {
+  if (canal.iptv) return tocarIPTV(canal);
+  if (canal.liveCanal && !canal._liveTentada) {
+    canal._liveTentada = true;
+    return tentarLiveCanal(canal, function(){
+      canal._liveTentada = false; sintonizarAoVivo(canal); });
+  }
+  canal._liveTentada = false;
+  var guardado = tapaGuardado(canal);
+  if (guardado) return tocarTapaGuardado(canal, guardado);
+  var r = TVModelo.agoraNoCanal(canal, new Date(), epoca);
+  if (r.tipo === "fora-do-ar") {
+    var p = r.proximo;
+    return foraDoAr(canal, p ? ("Volta " + p.dia.toLowerCase() + " às " +
+      fmtHora(p.hora) + " com " + p.programa.nome + ".") : "Sem programação.");
+  }
+  if (r.tipo === "tapa-buraco" && r.posicao) {
+    guardarTapa(canal, r.programa, r.posicao.video, r.posicao.ponto);
+    return tocarTapaGuardado(canal, tapaGuardado(canal));
+  }
+  if (r.posicao) r.posicao.tipo = r.tipo;
+  if (r.programa && slotMorto[chaveSlot(canal, r.programa.nome)])
+    return desistirSlot(canal, r.programa.nome);
+  tocarPosicao(canal, r.programa, r.posicao, function(){
+    if (ligada && modo === "aovivo") sintonizarAoVivo(canal); });
+}
+function sintonizarClassico(canal) {
+  if (canal.iptv) return tocarIPTV(canal);
+  var progs = (canal.programas || []).filter(function(p){ return p.videos && p.videos.length; });
+  if (!progs.length) return foraDoAr(canal, "Sem programas.");
+  var s = sorteioClassico[canal.nome];
+  if (!s) s = sorteioClassico[canal.nome] =
+    { fila: embaralhar(progs.slice()), posProg: 0, indice: 0, comecou: false };
+  if (s.posProg >= s.fila.length) {
+    s.fila = embaralhar(progs.slice()); s.posProg = 0; s.indice = 0; s.comecou = false;
+  }
+  var prog = s.fila[s.posProg];
+  if (s.indice >= prog.videos.length) {
+    s.posProg++; s.indice = 0; s.comecou = false;
+    return sintonizarClassico(canal);
+  }
+  var v = prog.videos[s.indice];
+  var ponto = s.comecou ? 0 :
+    Math.floor(Math.random() * Math.max(1, (v.duracao || 600) - 30));
+  s.comecou = true;
+  tocarVideo(v, ponto, function(){
+    s.indice++; s.comecou = false;
+    if (ligada && modo === "classico") sintonizarClassico(canal);
+  }, canal, prog.nome);
+}
+function poolPorTipo(tipo) {
+  var pool = [];
+  CANAIS.forEach(function(c){ (c.programas||[]).forEach(function(p){
+    if (p.tipo === tipo) (p.videos||[]).forEach(function(v){
+      pool.push({ canal: c, programa: p, video: v }); });
+  });});
+  return pool;
+}
+function tocarPool() {
+  if (!poolAtual.length)
+    return foraDoAr({ nome: nomeModo(modo) }, "Nada neste modo ainda.");
+  var item = poolAtual[indicePool % poolAtual.length];
+  tocarVideo(item.video, 0, function(){
+    indicePool++; if (ligada) tocarPool();
+  }, item.canal, item.programa.nome);
+}
+function tocarSequencia() {
+  var s = sequencia; if (!s) return;
+  if (s.indice >= s.programa.videos.length)
+    return foraDoAr(s.canal, "Fim do programa " + s.programa.nome + ".");
+  tocarVideo(s.programa.videos[s.indice], 0, function(){
+    s.indice++; tocarSequencia();
+  }, s.canal, s.programa.nome + " · vídeo " + (s.indice + 1) +
+     " de " + s.programa.videos.length);
+}
+function sintonizar() {
+  if (!ligada) return;
+  errosSeguidos = 0;
+  /* TV de verdade lembra onde foi deixada: guarda o canal
+     atual (numero+nome) para nascer nele na proxima abertura. */
+  var atual = canalAtual();
+  if (atual) try {
+    localStorage.setItem("tv-ultimo-canal",
+      atual.numero + "|" + atual.nome);
+  } catch(e){}
+  aplicarModoVisual();
+  if (modo === "kids" || modo === "musica") return tocarPool();
+  var canal = canalAtual();
+  if (!canal) return foraDoAr({ nome: "TV" }, "Nenhum canal no indice.js.");
+  if (modo === "aovivo") sintonizarAoVivo(canal);
+  else if (modo === "classico") sintonizarClassico(canal);
+  else if (canal.iptv) tocarIPTV(canal);
+  else { parar(); osd(canal, "Escolha um programa no menu."); abrirMenuProgramas(canal); }
+}
+var ultimaTrocaCanal = 0;
+function trocarCanal(delta) {
+  if (!ligada) return; /* desligada nao troca canal nem liga sozinha */
+  var agora = Date.now();
+  if (agora - ultimaTrocaCanal < 150) return; /* toque duplicado do mobile */
+  ultimaTrocaCanal = agora;
+  fecharMenu();
+  if (modo === "kids" || modo === "musica") {
+    indicePool = (indicePool + delta + poolAtual.length) % Math.max(1, poolAtual.length);
+    return tocarPool();
+  }
+  var lista = todosCanais(), antes = indiceCanal;
+  indiceCanal = (indiceCanal + delta + lista.length) % lista.length;
+  if (modo === "classico" && delta > 0 && indiceCanal === 0 && antes !== 0)
+    sorteioClassico = {};
+  sintonizar();
+}
+function mudarModo(novo) {
+  if (!ligada) return;
+  modo = novo; sequencia = null; fecharMenu();
+  if (modo === "kids") { poolAtual = embaralhar(poolPorTipo("desenho")); indicePool = 0; }
+  if (modo === "musica") { poolAtual = embaralhar(poolPorTipo("musica")); indicePool = 0; }
+  if (modo === "classico") sorteioClassico = {};
+  osdInfo(nomeModo(modo).toUpperCase());
+  sintonizar();
+}
+
+/* ---------- digitar numero ---------- */
+var bufferNumero = "", timerNumero = null, timerAvisoCanal = null;
+function avisarCanalInexistente(n) {
+  var a = $("avisoCanal");
+  a.textContent = "Canal " + n + " não existe";
+  a.style.display = "block";
+  clearTimeout(timerAvisoCanal);
+  timerAvisoCanal = setTimeout(function(){ a.style.display = "none"; }, 2500);
+}
+function irParaNumero(n) {
+  if (!ligada) return;
+  var lista = todosCanais();
+  for (var i = 0; i < lista.length; i++) {
+    if (lista[i].numero === n) {
+      indiceCanal = i; fecharMenu();
+      if (modo === "kids" || modo === "musica") return mudarModo("aovivo");
+      return sintonizar();
+    }
+  }
+  avisarCanalInexistente(n);
+}
+window.irParaNumero = irParaNumero;
+function confirmarNumero() {
+  clearTimeout(timerNumero);
+  $("digitos").style.display = "none";
+  if (!bufferNumero) return;
+  var n = parseInt(bufferNumero, 10); bufferNumero = "";
+  irParaNumero(n);
+}
+function digitarNumero(d) {
+  if (!ligada) return;
+  bufferNumero = (bufferNumero + d).slice(-3);
+  var el = $("digitos");
+  el.textContent = bufferNumero; el.style.display = "block";
+  clearTimeout(timerNumero);
+  timerNumero = setTimeout(confirmarNumero, 1200);
+}
+
+/* ---------- liga / desliga ---------- */
+function desligar() {
+  pararChiado();
+  ligada = false; parar(); fecharMenu();
+  $("btnLiga").textContent = "Liga";
+  $("osdNum").textContent = ""; $("osdNome").textContent = ""; $("osdProg").textContent = "";
+  $("avisoTitulo").textContent = "TV desligada";
+  $("avisoTexto").textContent = "Aperte LIGA para assistir.";
+  $("linkSkin").style.display = "block";
+  $("aviso").style.display = "grid";
+  mostrarBarra();
+}
+function ligar() {
+  ligada = true;
+  $("btnLiga").textContent = "Desl";
+  $("aviso").style.display = "none";
+  sintonizar();
+}
+
+/* ---------- MENU azul, cartoes grandes ---------- */
+function menuAberto(){ return $("menu").classList.contains("aberto"); }
+function fecharMenu(){ $("menu").classList.remove("aberto"); mostrarBarra(); }
+function abrirMenuHTML(titulo, sub, corpo, rodape) {
+  $("menu").innerHTML =
+    '<h2 id="menuTitulo">' + esc(titulo) + "</h2>" +
+    (sub ? '<p id="menuSub">' + esc(sub) + "</p>" : "") + corpo +
+    '<div id="menuRodape">' + (rodape || "") +
+    '<button data-acao="fechar">Fechar</button>' +
+    "<span>Setas navegam · Enter escolhe · Esc volta sem trocar</span></div>";
+  $("menu").classList.add("aberto");
+  $("menu").querySelectorAll("[data-acao]").forEach(function(el){
+    el.onclick = function(){ acaoMenu(el.dataset.acao, el.dataset); };
+  });
+  var atual = $("menu").querySelector(".cartao.atual") ||
+              $("menu").querySelector("[data-acao]");
+  if (atual) atual.focus();
+  mostrarBarra();
+}
+function cartao(acao, dados, titulo, desc, atual) {
+  var attrs = ' data-acao="' + acao + '"';
+  Object.keys(dados || {}).forEach(function(k){
+    attrs += ' data-' + k + '="' + esc(dados[k]) + '"'; });
+  return "<button class=\"cartao" + (atual ? " atual" : "") + "\"" + attrs + ">" +
+    titulo + (desc ? "<small>" + esc(desc) + "</small>" : "") + "</button>";
+}
+function abrirMenuPrincipal() {
+  var corpo = "<h3>Modos</h3><div class=\"grade\">" +
+    MODOS.map(function(m){
+      return cartao("modo", { modo: m.id }, esc(m.nome), m.desc, modo === m.id);
+    }).join("") + "</div>" +
+    "<h3>Assistir</h3><div class=\"grade\">" +
+    cartao("canais", {}, "Canais", "Suas emissoras de programas") +
+    cartao("iptv", {}, "IPTV ao vivo", "Canais reais, stream direto") +
+    cartao("epoca", {}, "Época", "Atual: " +
+      EPOCAS.filter(function(e){return e.id===epoca;})[0].nome) +
+    cartao("grade", {}, "Grade de programação",
+      "O que passa em cada horário neste canal") +
+    cartao("informacao", {}, "i Informação",
+      "Nome do programa que está no ar") +
+    cartao("debug", {}, "Debug: " + (debug ? "Ligado" : "Desligado"),
+      "Só para o adm: mostra tapa-buraco na informação") +
+    cartao("contaYoutube", {}, "Conta do YouTube",
+      "Para o áudio dublado: entre na sua conta e deixe português como idioma preferido") +
+    "</div>";
+  abrirMenuHTML("Menu", "Modo atual: " + nomeModo(modo) +
+    " · Canal " + (canalAtual() ? canalAtual().numero + " " + canalAtual().nome : ""),
+    corpo);
+}
+function abrirGrade(canal) {
+  if (!canal) return abrirMenuPrincipal();
+  var diasSemana = ["DOM","SEG","TER","QUA","QUI","SEX","SAB"];
+  var hoje = diasSemana[new Date().getDay()];
+  var horaAgora = new Date().getHours();
+  function valeHoje(p) {
+    var dias = p.dias || ["TODOS"];
+    if (dias.indexOf("TODOS") >= 0) return true;
+    if (dias.indexOf(hoje) >= 0) return true;
+    if (dias.indexOf("UTEIS") >= 0 &&
+        ["SEG","TER","QUA","QUI","SEX"].indexOf(hoje) >= 0) return true;
+    if (dias.indexOf("FIM_DE_SEMANA") >= 0 &&
+        ["SAB","DOM"].indexOf(hoje) >= 0) return true;
+    return false;
+  }
+  function horasDe(p) {
+    if (p.horas) return p.horas;
+    if (Array.isArray(p.hora)) return p.hora;
+    if (p.hora != null) return [p.hora];
+    return null;
+  }
+  var linhas = "";
+  for (var h = 0; h < 24; h++) {
+    var progs = (canal.programas || []).filter(function(p){
+      var hs = horasDe(p);
+      var dur = TVModelo.faixaMin(p) / 60;
+      return hs && valeHoje(p) && hs.some(function(i){ return h >= i && h < i + dur; });
+    });
+    var nome = progs.length ? progs.map(function(p){
+      return esc(p.nome); }).join(" / ") : "—";
+    var atual = h === horaAgora;
+    linhas += '<div style="display:flex;gap:14px;padding:7px 12px;' +
+      'border-bottom:1px solid #26356e;font-size:19px;' +
+      (atual ? 'background:#12351f;color:#39ff6a;font-weight:700;' : '') +
+      '"><span style="min-width:64px">' + fmtHora(h) + '</span>' +
+      '<span>' + nome + (atual ? "  ◀ no ar" : "") + '</span></div>';
+  }
+  var tapas = (canal.programas || []).filter(function(p){
+    return !horasDe(p); });
+  if (tapas.length && debug)
+    linhas += '<p style="color:#9fb4ff">Tapa-buraco: ' +
+      tapas.map(function(p){ return esc(p.nome); }).join(", ") + '</p>';
+  abrirMenuHTML("Grade — " + canal.numero + " " + canal.nome,
+    "Hoje, " + hoje, linhas,
+    '<button data-acao="principal">Voltar</button>');
+}
+function abrirMenuCanais(soIptv) {
+  var lista = todosCanais().filter(function(c){ return soIptv ? c.iptv : !c.iptv; });
+  var corpo = '<div class="grade">' + lista.map(function(c){
+    return cartao("canal", { nome: c.nome },
+      '<span class="numCanal">' + (c.numero == null ? "" : c.numero) + "</span> " + esc(c.nome),
+      c.iptv ? "Stream ao vivo" : (c.programas || []).length + " programas",
+      canalAtual() && canalAtual().nome === c.nome);
+  }).join("") + "</div>";
+  if (!lista.length) corpo = "<p>Nenhum canal aqui ainda.</p>";
+  abrirMenuHTML(soIptv ? "IPTV ao vivo" : "Canais", "", corpo,
+    '<button data-acao="principal">Voltar</button>');
+}
+function abrirMenuEpoca() {
+  var corpo = '<div class="grade">' + EPOCAS.map(function(e){
+    return cartao("epocaEscolher", { epoca: e.id }, esc(e.nome), "", epoca === e.id);
+  }).join("") + "</div>";
+  abrirMenuHTML("Época", "Vale para o modo Ao vivo.", corpo,
+    '<button data-acao="principal">Voltar</button>');
+}
+function abrirMenuProgramas(canal) {
+  var corpo = '<div class="grade">' + (canal.programas || []).map(function(p, i){
+    return cartao("programa", { canal: canal.nome, indice: i }, esc(p.nome),
+      p.videos.length + " vídeos" + (!TVModelo.horasDoPrograma(p).length
+        ? (debug ? " · sem horário (tapa-buraco)" : " · sem horário")
+        : " · " + (p.dias || []).join(" ") + " às " +
+          TVModelo.horasDoPrograma(p).map(fmtHora).join(", ")));
+  }).join("") + "</div>";
+  abrirMenuHTML(canal.nome, "Escolha um programa", corpo,
+    '<button data-acao="canais">Voltar</button>');
+}
+function abrirMenuVideos(canal, prog) {
+  var corpo = '<div class="grade">' + prog.videos.map(function(v, i){
+    return cartao("video", { canal: canal.nome, prog: prog.nome, indice: i },
+      esc(v.titulo || ("Vídeo " + (i + 1))), "");
+  }).join("") + "</div>";
+  abrirMenuHTML(prog.nome, "Escolha um episódio", corpo,
+    '<button data-acao="programas" data-canal="' + esc(canal.nome) + '">Voltar</button>');
+}
+function acharCanal(nome) {
+  return todosCanais().filter(function(c){ return c.nome === nome; })[0];
+}
+function acaoMenu(acao, dados) {
+  ativarSom();
+  if (acao === "fechar") return fecharMenu();
+  if (acao === "principal") return abrirMenuPrincipal();
+  if (acao === "canais") return abrirMenuCanais(false);
+  if (acao === "iptv") return abrirMenuCanais(true);
+  if (acao === "epoca") return abrirMenuEpoca();
+  if (acao === "contaYoutube") {
+    // login e na pagina do YouTube (a TV nao ve a senha); logado no
+    // navegador, o player incorporado usa o idioma preferido da conta
+    window.open("https://www.youtube.com/account_playback", "_blank");
+    osdInfo("ENTRE NO YOUTUBE E DEIXE PORTUGUÊS COMO IDIOMA PREFERIDO");
+    return fecharMenu();
+  }
+  if (acao === "grade") return abrirGrade(canalAtual());
+  if (acao === "informacao") { fecharMenu(); return mostrarInformacao(); }
+  if (acao === "debug") {
+    debug = !debug;
+    osdInfo("DEBUG: " + (debug ? "LIGADO" : "DESLIGADO"));
+    return abrirMenuPrincipal();
+  }
+  if (acao === "modo") return mudarModo(dados.modo);
+  if (acao === "epocaEscolher") {
+    epoca = dados.epoca; fecharMenu();
+    osdInfo("ÉPOCA: " + EPOCAS.filter(function(e){return e.id===epoca;})[0].nome.toUpperCase());
+    if (modo === "aovivo") sintonizar();
+    return;
+  }
+  if (acao === "canal") {
+    var c = acharCanal(dados.nome); if (!c) return;
+    indiceCanal = todosCanais().indexOf(c);
+    if (modo === "kids" || modo === "musica") return mudarModo("aovivo");
+    if (modo === "normal" && !c.iptv) return abrirMenuProgramas(c);
+    fecharMenu(); return sintonizar();
+  }
+  if (acao === "programas") {
+    var c2 = acharCanal(dados.canal); if (c2) return abrirMenuProgramas(c2);
+  }
+  if (acao === "programa") {
+    var c3 = acharCanal(dados.canal);
+    if (c3) return abrirMenuVideos(c3, c3.programas[+dados.indice]);
+  }
+  if (acao === "video") {
+    var c4 = acharCanal(dados.canal);
+    var prog = c4.programas.filter(function(p){ return p.nome === dados.prog; })[0];
+    fecharMenu();
+    sequencia = { canal: c4, programa: prog, indice: +dados.indice };
+    tocarSequencia();
+  }
+}
+
+/* ---------- tela cheia ---------- */
+function telaCheia() {
+  var el = document.documentElement;
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (el.requestFullscreen) {
+    var p = el.requestFullscreen(); if (p && p.catch) p.catch(function(){});
+  }
+}
+document.addEventListener("fullscreenchange", function(){
+  document.body.classList.toggle("tela-cheia", !!document.fullscreenElement);
+  mostrarBarra();
+});
+
+/* ---------- botoes fisicos ---------- */
+$("btnLiga").onclick = function(){ ativarSom(); ligada ? desligar() : ligar(); };
+$("btnVolMais").onclick = function(){ ativarSom(); mudarVolume(10); };
+$("btnVolMenos").onclick = function(){ ativarSom(); mudarVolume(-10); };
+$("btnInfo").onclick = function(){ ativarSom(); mostrarInformacao(); };
+$("btnMenu").onclick = function(){
+  if (!ligada) return;
+  ativarSom();
+  menuAberto() ? fecharMenu() : abrirMenuPrincipal();
+};
+$("btnAnt").onclick = function(){ ativarSom(); trocarCanal(-1); };
+$("btnProx").onclick = function(){ ativarSom(); trocarCanal(1); };
+[["btnAnt", -1], ["btnProx", 1]].forEach(function(par){
+  $(par[0]).addEventListener("touchend", function(e){
+    e.preventDefault(); ativarSom(); mostrarBarra(); trocarCanal(par[1]);
+  }, { passive: false });
+});
+$("btnTela").onclick = function(){ ativarSom(); telaCheia(); };
+$("btnSairTela").onclick = telaCheia;
+$("som").onclick = ativarSom;
+$("escudo").addEventListener("click", function(){ ativarSom(); mostrarBarra(); });
+$("escudo").addEventListener("dblclick", telaCheia);
+document.addEventListener("mousemove", mostrarBarra);
+document.addEventListener("touchstart", mostrarBarra, { passive: true });
+
+/* ---------- teclado, do jeito intuitivo ----------
+   Seta para cima aumenta volume, para baixo diminui.
+   Seta para esquerda/direita troca de canal.
+   W/S volume, A/D canal, acompanhando a mesma logica.
+   0-9 digita canal, M mudo, F tela cheia, C classico,
+   L ao vivo, K kids, P musica, N normal, Esc fecha menu/sai.
+   Espaco pausa SO no modo Normal. */
+function navegarMenu(tecla) {
+  var itens = Array.prototype.slice.call(
+    $("menu").querySelectorAll("[data-acao]"));
+  if (!itens.length) return;
+  var i = itens.indexOf(document.activeElement);
+  if (i < 0) i = 0;
+  var cols = 1;
+  var grade = $("menu").querySelector(".grade");
+  if (grade) {
+    var cs = getComputedStyle(grade).gridTemplateColumns
+      .split(" ").filter(Boolean);
+    cols = Math.max(1, cs.length);
+  }
+  if (tecla === "ArrowRight") i = Math.min(itens.length - 1, i + 1);
+  else if (tecla === "ArrowLeft") i = Math.max(0, i - 1);
+  else if (tecla === "ArrowDown") i = Math.min(itens.length - 1, i + cols);
+  else if (tecla === "ArrowUp") i = Math.max(0, i - cols);
+  itens[i].focus();
+  itens[i].scrollIntoView({ block: "nearest" });
+}
+document.addEventListener("keydown", function(e){
+  var tecla = e.key;
+  if (!ligada) return; /* TV desligada: tecla nenhuma faz nada */
+  if (menuAberto()) {
+    /* Menu aberto: o que estava tocando continua tocando.
+       Setas navegam, Enter escolhe, Esc/Backspace volta
+       sem trocar nada. Canal e volume nao mudam aqui. */
+    if (tecla.indexOf("Arrow") === 0) {
+      e.preventDefault(); return navegarMenu(tecla);
+    }
+    if (tecla === "Enter" && document.activeElement &&
+        document.activeElement.dataset &&
+        document.activeElement.dataset.acao) {
+      e.preventDefault();
+      return acaoMenu(document.activeElement.dataset.acao,
+                      document.activeElement.dataset);
+    }
+    if (tecla === "Escape" || tecla === "Backspace") {
+      e.preventDefault(); return fecharMenu();
+    }
+    if (/^[0-9]$/.test(tecla) || tecla === "PageUp" ||
+        tecla === "PageDown") { e.preventDefault(); return; }
+    return;
+  }
+  if (/^[0-9]$/.test(tecla)) { ativarSom(); return digitarNumero(tecla); }
+  if (tecla === "Enter" && bufferNumero) return confirmarNumero();
+  if (tecla === "Escape") {
+    if (menuAberto()) return fecharMenu();
+    if (document.fullscreenElement) return document.exitFullscreen();
+    return;
+  }
+  ativarSom(); mostrarBarra();
+  switch (tecla) {
+    case "ArrowUp": case "w": case "W":
+      e.preventDefault(); trocarCanal(-1); break;
+    case "ArrowDown": case "s": case "S":
+      e.preventDefault(); trocarCanal(1); break;
+    case "ArrowRight": case "d": case "D":
+      e.preventDefault(); mudarVolume(10); break;
+    case "ArrowLeft": case "a": case "A":
+      e.preventDefault(); mudarVolume(-10); break;
+    case "PageUp": trocarCanal(1); break;
+    case "PageDown": trocarCanal(-1); break;
+    case "m": case "M": alternarMudo(); break;
+    case "f": case "F": telaCheia(); break;
+    case "c": case "C": mudarModo("classico"); break;
+    case "l": case "L": mudarModo("aovivo"); break;
+    case "k": case "K": mudarModo("kids"); break;
+    case "p": case "P": mudarModo("musica"); break;
+    case "n": case "N": mudarModo("normal"); break;
+    case "g": case "G": {
+      var ids = MODOS.map(function(m){ return m.id; });
+      mudarModo(ids[(ids.indexOf(modo) + 1) % ids.length]);
+      break;
+    }
+    case " ":
+      if (modo === "normal") {
+        e.preventDefault();
+        var v = $("vid");
+        if (ytPlayer && ytPlayer.getPlayerState) {
+          try {
+            if (ytPlayer.getPlayerState() === 1) ytPlayer.pauseVideo();
+            else ytPlayer.playVideo();
+          } catch(err){}
+        } else if (v && v.src) { v.paused ? v.play() : v.pause(); }
+      }
+      break;
+  }
+});
+
+/* Chiado entre canais, como na referencia: cobre a troca
+   enquanto o player do YouTube carrega escondido. */
+var timerChiado = null, animChiado = null;
+function pararChiado(){
+  clearTimeout(timerChiado); cancelAnimationFrame(animChiado);
+  var c = $("chiado"); if (c) c.classList.remove("ligado");
+}
+function chiado(ms) {
+  /* Chiado removido na v20 a pedido do Jailson: ele bugava
+     o tempo de exibicao da informacao de alguns canais.
+     A troca fica coberta pelo fundo preto ate tocar. */
+  pararChiado(); return;
+  var c = $("chiado"); if (!c) return;
+  var ctx = c.getContext("2d");
+  c.classList.add("ligado");
+  cancelAnimationFrame(animChiado);
+  (function quadro(){
+    var img = ctx.createImageData(c.width, c.height), d = img.data;
+    for (var i = 0; i < d.length; i += 4) {
+      var v = Math.random() * 255;
+      d[i] = d[i+1] = d[i+2] = v; d[i+3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    animChiado = requestAnimationFrame(quadro);
+  })();
+  clearTimeout(timerChiado);
+  timerChiado = setTimeout(pararChiado, ms || 320);
+}
+/* ---------- relogio e inicio: ligou, ja toca ---------- */
+function atualizarRelogio() {
+  var d = new Date();
+  $("relogio").textContent = String(d.getHours()).padStart(2,"0") + ":" +
+    String(d.getMinutes()).padStart(2,"0");
+}
+setInterval(atualizarRelogio, 1000); atualizarRelogio();
+/* v25 mobile: tocar na faixa do topo (Normal) ou em qualquer
+   lugar do escudo (modos de TV real) traz a barra de volta. */
+$("faixaTopo").addEventListener("click", mostrarBarra);
+$("escudo").addEventListener("click", mostrarBarra);
+(function iniciar(){
+  aplicarModoVisual();
+  var arquivos = window.ARQUIVOS_DE_CANAIS || [];
+  var cadeia = Promise.resolve();
+  arquivos.forEach(function(arq){
+    cadeia = cadeia.then(function(){ return carregarScript("js/" + arq); })
+      .catch(function(){ console.warn("Não carregou js/" + arq); });
+  });
+  cadeia.then(function(){
+    var lista = todosCanais();
+    var guardado = null;
+    try { guardado = localStorage.getItem("tv-ultimo-canal"); } catch(e){}
+    var ultimo = guardado && lista.filter(function(c){
+      return c.numero + "|" + c.nome === guardado; })[0];
+    var um = ultimo || lista.filter(function(c){
+      return c.numero === 1; })[0];
+    indiceCanal = um ? lista.indexOf(um) : 0;
+    /* Nasce desligada: o clique no LIGA e o gesto que libera
+       o som, e o primeiro canal ja entra tocando com audio.
+       v24: se ele ja apertou LIGA enquanto os canais ainda
+       carregavam, NAO desliga de novo (bug relatado em
+       2026-12-27: ligava, passava um tempinho e desligava
+       sozinha, tinha que apertar de novo). Nesse caso,
+       sintoniza no canal certo, ja ligada. */
+    if (ligada) sintonizar();
+    else desligar();
+    /* v24: a tela nasce dizendo "Carregando os canais..."
+       (no HTML) e so vira "TV desligada" quando o
+       carregamento termina, pelo desligar() acima. */
+    mostrarBarra();
+  });
+})();
+</script>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+/* Skin BTV v2: categorias + lista a esquerda, tela a direita,
+   setas recolhem, cima/baixo troca canal e o foco da lista
+   acompanha, Enter confirma, controle pelo celular via QR. */
+#topoBtv{position:fixed;top:0;left:0;right:0;height:64px;z-index:30;
+  display:flex;align-items:center;gap:12px;padding:0 16px;
+  background:#0b0f16;border-bottom:1px solid #1e2a3a}
+#btnLigaTopo{font:inherit;font-size:20px;font-weight:900;cursor:pointer;
+  background:#00e5a0;color:#06281c;border:0;border-radius:12px;padding:10px 26px}
+#btnLigaTopo.ligada{background:#ff5d5d;color:#2b0606}
+#topoBtv .titulo{font-weight:900;letter-spacing:.05em}
+#canalTopo{color:#94a3b8;font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#relogioTopo{margin-left:auto;font-family:Consolas,monospace;color:#39ff6a;font-weight:700}
+.topoBtn{font:inherit;font-size:18px;font-weight:800;cursor:pointer;
+  background:#161c2e;color:#fff;border:1px solid #3a4568;border-radius:12px;padding:9px 16px}
+#tela{top:64px;transition:left .25s}
+body.painel-aberto #tela{left:560px!important;right:0!important;width:auto!important}
+#painelBtv{position:fixed;top:64px;left:0;bottom:0;width:560px;z-index:40;
+  display:none;background:#0b0f16!important;color:#e2e8f0;box-shadow:8px 0 24px rgba(0,0,0,.6)}
+body.painel-aberto #painelBtv{display:grid;grid-template-columns:180px 1fr}
+#catsBtv{background:#0b0f16;border-right:1px solid #1e2a3a;padding:12px 8px;overflow-y:auto}
+#catsBtv button{display:flex;justify-content:space-between;width:100%;text-align:left;
+  font:inherit;font-size:16px;font-weight:700;cursor:pointer;background:none;
+  color:#e2e8f0;border:0;border-radius:10px;padding:11px 12px;margin-bottom:4px}
+#catsBtv button.ativa{background:#00e5a0;color:#06281c}
+#catsBtv .qtd{opacity:.75;font-size:14px}
+#listaBtv{display:flex;flex-direction:column;min-height:0;background:#0b0f16}
+#buscaBtv{font:inherit;font-size:18px;margin:12px;padding:12px 14px;
+  border-radius:12px;border:1px solid #3a4568;background:#131922;color:#fff}
+#canaisBtv{overflow-y:auto;padding:0 8px 16px}
+#canaisBtv .item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;
+  font:inherit;font-size:18px;cursor:pointer;background:none;color:#e2e8f0;
+  border:2px solid transparent;border-radius:12px;padding:9px 10px}
+#canaisBtv .item:hover{background:#1e2a3a}
+#canaisBtv .item.atual{background:#123324;border-color:#00e5a0;font-weight:900}
+#canaisBtv .num{min-width:50px;font-weight:900;color:#39ff6a}
+#canaisBtv .logo{width:38px;height:38px;border-radius:50%;flex:none;display:grid;
+  place-items:center;background:#24304f;font-weight:900;color:#fff}
+#canaisBtv .nome{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#canaisBtv .tag{font-size:12px;color:#94a3b8;border:1px solid #3a4568;
+  border-radius:20px;padding:2px 8px}
+#canaisBtv .fav{background:none;border:0;font-size:20px;cursor:pointer;color:#64748b;padding:2px}
+#canaisBtv .fav.on{color:#ffd93d}
+#qrOverlay{position:fixed;inset:0;z-index:60;display:none;place-items:center;
+  background:rgba(0,0,0,.88);color:#fff;text-align:center;padding:24px}
+#qrOverlay.aberto{display:grid}
+#qrCaixa{background:#fff;padding:18px;border-radius:18px;display:inline-block}
+#controleRemoto{position:fixed;inset:0;z-index:70;display:none;background:#0b0f16;
+  color:#fff;padding:20px;overflow-y:auto}
+body.modo-controle #controleRemoto{display:block}
+body.modo-controle #tela,body.modo-controle #topoBtv,body.modo-controle #painelBtv{display:none}
+#controleRemoto h1{font-size:26px;text-align:center}
+#controleRemoto .grade{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:520px;margin:18px auto}
+#controleRemoto button{font:inherit;font-size:24px;font-weight:900;cursor:pointer;
+  background:#161c2e;color:#fff;border:1px solid #3a4568;border-radius:18px;padding:26px 10px}
+#controleRemoto button:active{background:#00e5a0;color:#06281c}
+#controleRemoto .teclas{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;max-width:520px;margin:0 auto}
+#statusControle{text-align:center;color:#94a3b8;font-size:18px}
+@media (max-width:1100px){#painelBtv{width:430px}
+  body.painel-aberto #tela{left:430px!important}#canalTopo{display:none}}
+@media (max-width:700px){#painelBtv{width:340px;grid-template-columns:130px 1fr}
+  body.painel-aberto #painelBtv{grid-template-columns:130px 1fr}
+  body.painel-aberto #tela{left:340px!important}}
+body.btv-tela-cheia #topoBtv,body.btv-tela-cheia #painelBtv{display:none!important}
+body.btv-tela-cheia #tela{top:0!important;left:0!important}
+body.painel-aberto #osd{left:auto;right:26px;text-align:right;width:min(60vw,640px)}
+</style>
+<div id="topoBtv">
+  <button id="btnLigaTopo">⏻ LIGAR</button>
+  <span class="titulo">TV</span>
+  <span id="canalTopo"></span>
+  <span id="relogioTopo"></span>
+  <button class="topoBtn" id="btnControle">📱 Controle</button>
+  <button class="topoBtn" id="btnRecolher" title="Mostrar ou esconder a lista">◀ lista</button>
+</div>
+<div id="painelBtv">
+  <div id="catsBtv"></div>
+  <div id="listaBtv">
+    <input id="buscaBtv" type="search" placeholder="🔎 buscar canal ou número">
+    <div id="canaisBtv"></div>
+  </div>
+</div>
+<div id="qrOverlay">
+  <div>
+    <h2>📱 Controle pelo celular</h2>
+    <p>Aponte a câmera do celular para o código.<br>Abre o controle já pareado com esta TV.</p>
+    <div id="qrCaixa"></div>
+    <p id="qrLink" style="word-break:break-all;color:#94a3b8"></p>
+    <p id="qrStatus">Preparando…</p>
+    <button class="topoBtn" id="btnFecharQr">Fechar</button>
+  </div>
+</div>
+<div id="controleRemoto">
+  <h1>📱 Controle da TV</h1>
+  <p id="statusControle">Conectando…</p>
+  <div class="grade">
+    <button data-cmd="liga">⏻ Ligar/Desligar</button>
+    <button data-cmd="lista">◀▶ Lista</button>
+    <button data-cmd="canal-">Canal −</button>
+    <button data-cmd="canal+">Canal +</button>
+    <button data-cmd="vol-">Volume −</button>
+    <button data-cmd="vol+">Volume +</button>
+  </div>
+  <div class="teclas" id="teclasNum"></div>
+</div>
+<script>
+(function(){
+  var params=new URLSearchParams(location.search);
+  var controleId=params.get("controle");
+
+  /* ---------- modo controle (celular) ---------- */
+  if(controleId){
+    document.body.classList.add("modo-controle");
+    var status=document.getElementById("statusControle");
+    var teclas=document.getElementById("teclasNum");
+    var conn=null;
+    function enviar(cmd){ if(conn&&conn.open)conn.send(cmd); }
+    ["1","2","3","4","5","6","7","8","9","limpar","0","enter"].forEach(function(t){
+      var b=document.createElement("button");
+      b.textContent=t==="limpar"?"C":(t==="enter"?"OK":t);
+      b.onclick=function(){enviar("num:"+t);};
+      teclas.appendChild(b);
+    });
+    document.querySelectorAll("#controleRemoto [data-cmd]").forEach(function(b){
+      b.onclick=function(){enviar(b.dataset.cmd);};
+    });
+    if(typeof Peer==="undefined"){status.textContent="Não carregou a biblioteca do controle. Confira a internet e recarregue.";return;}
+    var peerC=new Peer();
+    peerC.on("open",function(){
+      conn=peerC.connect(controleId,{reliable:true});
+      conn.on("open",function(){status.textContent="✔ Conectado à TV. Pode controlar.";});
+      conn.on("close",function(){status.textContent="Desconectado da TV.";});
+      conn.on("error",function(){status.textContent="Erro na conexão com a TV.";});
+    });
+    peerC.on("error",function(e){status.textContent="Erro: "+e.type+". A TV está aberta com o QR na tela?";});
+    return;
+  }
+
+  /* ---------- modo TV ---------- */
+  document.body.classList.add("painel-aberto");
+  var favoritos={};
+  try{favoritos=JSON.parse(localStorage.getItem("tv-btv-favoritos")||"{}");}catch(e){}
+  function chaveFav(c){return c.numero+"|"+c.nome;}
+  var cats=[
+    {id:"todos",nome:"📺 Todos",teste:function(c){return true;}},
+    {id:"fav",nome:"⭐ Favoritos",teste:function(c){return !!favoritos[chaveFav(c)];}},
+    {id:"meus",nome:"🎞 Meus canais",teste:function(c){return !c.iptv;}},
+    {id:"iptv",nome:"📡 IPTV",teste:function(c){return !!c.iptv;}},
+    {id:"gospel",nome:"⛪ Gospel",teste:function(c){return /gospel|hope|novo tempo|terceiro anjo|feliz|advent|igreja|biblia|deus|jesus|cristo/i.test(c.nome);}},
+    {id:"kids",nome:"🎬 Desenhos",teste:function(c){return /kids|cartoon|nick|boing|clan|toon|desenho|chaves/i.test(c.nome);}},
+    {id:"musica",nome:"🎵 Música",teste:function(c){return /music|mtv|stingray|rock|radio|vevo|trace/i.test(c.nome);}},
+    {id:"noticias",nome:"📰 Notícias",teste:function(c){return /news|noticias|jornal|camara|senado|justica/i.test(c.nome);}}
+  ];
+  var catAtual="todos";
+  var catsEl=document.getElementById("catsBtv");
+  var canaisEl=document.getElementById("canaisBtv");
+  var buscaEl=document.getElementById("buscaBtv");
+  function lista(){return (typeof todosCanais==="function")?todosCanais():[];}
+  function desenharCats(){
+    catsEl.innerHTML="";
+    var todos=lista();
+    cats.forEach(function(cat){
+      var qtd=todos.filter(cat.teste).length;
+      var b=document.createElement("button");
+      b.innerHTML="<span></span><span class='qtd'>"+qtd+"</span>";
+      b.children[0].textContent=cat.nome;
+      if(cat.id===catAtual)b.className="ativa";
+      b.onclick=function(){catAtual=cat.id;desenharCats();desenhar();};
+      catsEl.appendChild(b);
+    });
+  }
+  function sintonizarIndice(i){
+    indiceCanal=i;
+    if(!ligada){ativarSom();ligar();}else sintonizar();
+    desenhar();atualizarLiga();
+  }
+  function desenhar(){
+    var todos=lista();
+    var cat=cats.filter(function(c){return c.id===catAtual;})[0];
+    var termo=(buscaEl.value||"").toLowerCase();
+    var atual=todos.length?canalAtual():null;
+    canaisEl.innerHTML="";
+    var atualEl=null;
+    todos.forEach(function(canal,i){
+      if(!cat.teste(canal))return;
+      if(termo&&(canal.nome+" "+canal.numero).toLowerCase().indexOf(termo)<0)return;
+      var item=document.createElement("div");
+      item.className="item"+(atual&&canal.numero===atual.numero&&canal.nome===atual.nome?" atual":"");
+      if(item.className.indexOf("atual")>=0)atualEl=item;
+      var inicial=(canal.nome||"?").replace(/[^A-Za-zÀ-ÿ0-9]/g,"").charAt(0).toUpperCase()||"?";
+      item.innerHTML='<span class="num">'+canal.numero+'</span><span class="logo">'+inicial+'</span><span class="nome"></span><span class="tag">'+(canal.iptv?"IPTV":"programa")+'</span>';
+      item.querySelector(".nome").textContent=canal.nome;
+      var fav=document.createElement("button");
+      fav.className="fav"+(favoritos[chaveFav(canal)]?" on":"");
+      fav.textContent="★";fav.title="Favoritar";
+      fav.onclick=function(ev){ev.stopPropagation();
+        if(favoritos[chaveFav(canal)])delete favoritos[chaveFav(canal)];
+        else favoritos[chaveFav(canal)]=1;
+        try{localStorage.setItem("tv-btv-favoritos",JSON.stringify(favoritos));}catch(e){}
+        desenharCats();desenhar();};
+      item.appendChild(fav);
+      item.onclick=function(){sintonizarIndice(i);};
+      canaisEl.appendChild(item);
+    });
+    if(!canaisEl.children.length)
+      canaisEl.innerHTML='<p style="padding:12px;color:#94a3b8">Nenhum canal aqui.</p>';
+    if(atualEl)atualEl.scrollIntoView({block:"nearest"});
+    var topo=document.getElementById("canalTopo");
+    topo.textContent=atual?(atual.numero+" · "+atual.nome):"";
+  }
+  buscaEl.addEventListener("input",desenhar);
+  var btnRec=document.getElementById("btnRecolher");
+  function alternarLista(){
+    var aberto=document.body.classList.toggle("painel-aberto");
+    btnRec.textContent=aberto?"◀ lista":"lista ▶";
+    if(aberto)desenhar();
+  }
+  btnRec.onclick=alternarLista;
+  var btnLiga=document.getElementById("btnLigaTopo");
+  function atualizarLiga(){
+    btnLiga.textContent=ligada?"⏻ DESLIGAR":"⏻ LIGAR";
+    btnLiga.classList.toggle("ligada",!!ligada);
+  }
+  function alternarLiga(){ativarSom();if(ligada)desligar();else ligar();atualizarLiga();desenhar();}
+  btnLiga.onclick=alternarLiga;
+
+  /* setas: baixo/cima troca de canal e o foco da lista acompanha;
+     esquerda/direita volume; Enter confirma o canal focado */
+  document.addEventListener("keydown",function(e){
+    if(e.target===buscaEl)return;
+    if(document.getElementById("qrOverlay").classList.contains("aberto"))return;
+    if(e.key==="ArrowDown"){e.preventDefault();e.stopPropagation();
+      if(!ligada){alternarLiga();return;} trocarCanal(1); setTimeout(desenhar,60);}
+    else if(e.key==="ArrowUp"){e.preventDefault();e.stopPropagation();
+      if(!ligada){alternarLiga();return;} trocarCanal(-1); setTimeout(desenhar,60);}
+    else if(e.key==="ArrowRight"){e.preventDefault();e.stopPropagation();ativarSom();mudarVolume(10);}
+    else if(e.key==="ArrowLeft"){e.preventDefault();e.stopPropagation();ativarSom();mudarVolume(-10);}
+    else if(e.key==="Enter"&&document.body.classList.contains("painel-aberto")){
+      e.preventDefault();e.stopPropagation();
+      if(!ligada)alternarLiga();else{desenhar();}
+    }
+  },true);
+
+  /* relogio do topo */
+  setInterval(function(){
+    var d=new Date();
+    document.getElementById("relogioTopo").textContent=
+      String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
+    atualizarLiga();
+  },1000);
+
+  /* ---------- controle pelo celular (QR) ---------- */
+  var peerTV=null;
+  function executar(cmd){
+    if(cmd==="liga")alternarLiga();
+    else if(cmd==="lista")alternarLista();
+    else if(cmd==="canal+"){if(!ligada)alternarLiga();else{trocarCanal(1);setTimeout(desenhar,60);}}
+    else if(cmd==="canal-"){if(!ligada)alternarLiga();else{trocarCanal(-1);setTimeout(desenhar,60);}}
+    else if(cmd==="vol+"){ativarSom();mudarVolume(10);}
+    else if(cmd==="vol-"){ativarSom();mudarVolume(-10);}
+    else if(cmd.indexOf("num:")===0){
+      var t=cmd.slice(4);
+      if(/^[0-9]$/.test(t)){ativarSom();digitarNumero(t);}
+      else if(t==="enter")confirmarNumero();
+      else if(t==="limpar"){bufferNumero="";var d=document.getElementById("digitos");if(d)d.style.display="none";}
+      setTimeout(desenhar,300);
+    }
+  }
+  document.getElementById("btnControle").onclick=function(){
+    var ov=document.getElementById("qrOverlay");
+    ov.classList.add("aberto");
+    var status=document.getElementById("qrStatus");
+    if(typeof Peer==="undefined"||typeof QRCode==="undefined"){
+      status.textContent="Não carregou a biblioteca do controle. Confira a internet.";return;}
+    if(peerTV&&peerTV.id){mostrarQr(peerTV.id);return;}
+    status.textContent="Preparando o pareamento…";
+    peerTV=new Peer("tvjs-"+Math.random().toString(36).slice(2,10));
+    peerTV.on("open",function(id){mostrarQr(id);});
+    peerTV.on("connection",function(conn){
+      conn.on("open",function(){status.textContent="✔ Celular conectado! Pode fechar e controlar.";});
+      conn.on("data",function(cmd){executar(String(cmd));});
+    });
+    peerTV.on("error",function(e){status.textContent="Erro no pareamento: "+e.type;});
+  };
+  function mostrarQr(id){
+    var link=location.href.split("?")[0]+"?controle="+id;
+    var caixa=document.getElementById("qrCaixa");
+    caixa.innerHTML="";
+    new QRCode(caixa,{text:link,width:260,height:260});
+    document.getElementById("qrLink").textContent=link;
+    document.getElementById("qrStatus").textContent="Esperando o celular escanear…";
+  }
+  document.getElementById("btnFecharQr").onclick=function(){
+    document.getElementById("qrOverlay").classList.remove("aberto");};
+
+  var ultimoCanalLista="";
+  setInterval(function(){
+    var todos=lista(); if(!todos.length)return;
+    var atual=canalAtual(); if(!atual)return;
+    var chave=atual.numero+"|"+atual.nome;
+    if(chave!==ultimoCanalLista){ultimoCanalLista=chave;desenhar();}
+  },400);
+  /* tela cheia esconde a lista e o topo; sair traz de volta */
+  var listaAntesDaTelaCheia=false;
+  document.addEventListener("fullscreenchange",function(){
+    if(document.fullscreenElement){
+      listaAntesDaTelaCheia=document.body.classList.contains("painel-aberto");
+      document.body.classList.remove("painel-aberto");
+      document.body.classList.add("btv-tela-cheia");
+    }else{
+      document.body.classList.remove("btv-tela-cheia");
+      if(listaAntesDaTelaCheia)document.body.classList.add("painel-aberto");
+      btnRec.textContent=document.body.classList.contains("painel-aberto")?"◀ lista":"lista ▶";
+      desenhar();
+    }
+  });
+  var tentativas=0;
+  var relogio=setInterval(function(){
+    tentativas++;
+    if(lista().length>1||tentativas>40){
+      clearInterval(relogio);desenharCats();desenhar();atualizarLiga();}
+  },500);
+})();
+</script>
+
+
+<style>
+#btnSkins{position:fixed;top:14px;right:14px;z-index:80;font:inherit;
+  font-size:18px;font-weight:900;cursor:pointer;background:rgba(11,15,22,.92);
+  color:#fff;border:1px solid #3a4568;border-radius:12px;padding:10px 18px}
+#btnSkins:hover{border-color:#00e5a0}
+body.painel-aberto #btnSkins{top:76px}
+#menuSkins{position:fixed;inset:0;z-index:90;display:none;place-items:center;
+  background:rgba(0,0,0,.88);color:#fff;text-align:center;padding:24px;
+  font-family:"Segoe UI",system-ui,Arial,sans-serif}
+#menuSkins.aberto{display:grid}
+#menuSkins h2{font-size:34px;margin:0 0 20px}
+#menuSkins .cartoes{display:flex;gap:16px;flex-wrap:wrap;justify-content:center}
+#menuSkins a{display:block;width:230px;padding:28px 18px;border-radius:18px;
+  background:#131922;color:#fff;text-decoration:none;border:2px solid #1e2a3a;
+  font-size:22px;font-weight:900}
+#menuSkins a small{display:block;margin-top:8px;font-size:15px;font-weight:400;color:#94a3b8}
+#menuSkins a:hover{border-color:#00e5a0}
+#menuSkins a.atual{border-color:#00e5a0;background:#123324}
+#menuSkins .fechar{margin-top:22px;font:inherit;font-size:18px;font-weight:800;
+  cursor:pointer;background:#161c2e;color:#fff;border:1px solid #3a4568;
+  border-radius:12px;padding:12px 26px}
+</style>
+<button id="btnSkins">🎨 Skins</button>
+<div id="menuSkins">
+  <div>
+    <h2>Escolha a skin da TV</h2>
+    <div class="cartoes">
+      <a href="index.html" data-skin="normal">📺 Normal<small>a principal, número grande</small></a>
+      <a href="tv-skin90.html" data-skin="nostalgica">📼 Nostálgica<small>cara de TV antiga</small></a>
+      <a href="tv-SkinBTV.html" data-skin="btv">📋 BTV<small>categorias e lista de canais</small></a>
+    </div>
+    <button class="fechar" id="btnFecharSkins">Voltar</button>
+  </div>
+</div>
+<script>
+(function(){
+  var atual="btv";
+  var menu=document.getElementById("menuSkins");
+  menu.querySelectorAll("a[data-skin]").forEach(function(a){
+    if(a.dataset.skin===atual)a.classList.add("atual");
+    a.addEventListener("click",function(){
+      try{localStorage.setItem("tv-skin-escolhida",a.dataset.skin);}catch(e){}
+    });
+  });
+  document.getElementById("btnSkins").onclick=function(){menu.classList.add("aberto");};
+  document.getElementById("btnFecharSkins").onclick=function(){menu.classList.remove("aberto");};
+  menu.addEventListener("click",function(e){if(e.target===menu)menu.classList.remove("aberto");});
+  document.addEventListener("keydown",function(e){
+    if(e.key==="Escape")menu.classList.remove("aberto");});
+})();
+</script>
+
+</body>
+</html>

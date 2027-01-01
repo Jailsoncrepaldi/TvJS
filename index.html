@@ -1415,5 +1415,58 @@ $("escudo").addEventListener("click", mostrarBarra);
   });
 })();
 </script>
+
+<style>
+#btnSkins{position:fixed;top:14px;right:14px;z-index:80;font:inherit;
+  font-size:18px;font-weight:900;cursor:pointer;background:rgba(11,15,22,.92);
+  color:#fff;border:1px solid #3a4568;border-radius:12px;padding:10px 18px}
+#btnSkins:hover{border-color:#00e5a0}
+body.painel-aberto #btnSkins{top:76px}
+#menuSkins{position:fixed;inset:0;z-index:90;display:none;place-items:center;
+  background:rgba(0,0,0,.88);color:#fff;text-align:center;padding:24px;
+  font-family:"Segoe UI",system-ui,Arial,sans-serif}
+#menuSkins.aberto{display:grid}
+#menuSkins h2{font-size:34px;margin:0 0 20px}
+#menuSkins .cartoes{display:flex;gap:16px;flex-wrap:wrap;justify-content:center}
+#menuSkins a{display:block;width:230px;padding:28px 18px;border-radius:18px;
+  background:#131922;color:#fff;text-decoration:none;border:2px solid #1e2a3a;
+  font-size:22px;font-weight:900}
+#menuSkins a small{display:block;margin-top:8px;font-size:15px;font-weight:400;color:#94a3b8}
+#menuSkins a:hover{border-color:#00e5a0}
+#menuSkins a.atual{border-color:#00e5a0;background:#123324}
+#menuSkins .fechar{margin-top:22px;font:inherit;font-size:18px;font-weight:800;
+  cursor:pointer;background:#161c2e;color:#fff;border:1px solid #3a4568;
+  border-radius:12px;padding:12px 26px}
+</style>
+<button id="btnSkins">🎨 Skins</button>
+<div id="menuSkins">
+  <div>
+    <h2>Escolha a skin da TV</h2>
+    <div class="cartoes">
+      <a href="index.html" data-skin="normal">📺 Normal<small>a principal, número grande</small></a>
+      <a href="tv-skin90.html" data-skin="nostalgica">📼 Nostálgica<small>cara de TV antiga</small></a>
+      <a href="tv-SkinBTV.html" data-skin="btv">📋 BTV<small>categorias e lista de canais</small></a>
+    </div>
+    <button class="fechar" id="btnFecharSkins">Voltar</button>
+  </div>
+</div>
+<script>
+(function(){
+  var atual="normal";
+  var menu=document.getElementById("menuSkins");
+  menu.querySelectorAll("a[data-skin]").forEach(function(a){
+    if(a.dataset.skin===atual)a.classList.add("atual");
+    a.addEventListener("click",function(){
+      try{localStorage.setItem("tv-skin-escolhida",a.dataset.skin);}catch(e){}
+    });
+  });
+  document.getElementById("btnSkins").onclick=function(){menu.classList.add("aberto");};
+  document.getElementById("btnFecharSkins").onclick=function(){menu.classList.remove("aberto");};
+  menu.addEventListener("click",function(e){if(e.target===menu)menu.classList.remove("aberto");});
+  document.addEventListener("keydown",function(e){
+    if(e.key==="Escape")menu.classList.remove("aberto");});
+})();
+</script>
+
 </body>
 </html>
