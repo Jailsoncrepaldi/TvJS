@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controle da TV</title>
+<style>
+body{margin:0;background:#101216;color:#eee;font:16px system-ui;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+main{max-width:360px;margin:auto;padding:16px;display:grid;gap:12px}
+#st{background:#0f1d12;color:#8dff9a;font-family:monospace;padding:14px;border-radius:10px;min-height:1.4em;text-align:center}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+button,input{font:inherit;border:0;border-radius:12px;padding:16px 6px;background:#2a2e36;color:#fff}
+input{text-align:center;font-size:24px;min-width:0;grid-column:span 2}
+button:active{background:#30c0ff;color:#000}
+</style>
+</head>
+<body>
+<main>
+  <div id="st">Digite o código da TV</div>
+  <div class="g"><input id="c" inputmode="numeric" maxlength="6" aria-label="Código da TV"><button id="go">Conectar</button></div>
+  <div class="g">
+    <button data-c="power">⏻</button><button data-c="mute">Mudo</button><button data-c="info">Info</button>
+    <button data-c="voldown">Vol −</button><button data-c="menu">Menu</button><button data-c="volup">Vol +</button>
+    <button data-c="chdown">CH −</button><button data-c="back">Voltar</button><button data-c="chup">CH +</button>
+    <span></span><button data-c="up">▲</button><span></span>
+    <button data-c="left">◀</button><button data-c="ok">OK</button><button data-c="right">▶</button>
+    <span></span><button data-c="down">▼</button><span></span>
+    <button data-c="1">1</button><button data-c="2">2</button><button data-c="3">3</button>
+    <button data-c="4">4</button><button data-c="5">5</button><button data-c="6">6</button>
+    <button data-c="7">7</button><button data-c="8">8</button><button data-c="9">9</button>
+    <span></span><button data-c="0">0</button><span></span>
+  </div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var peer, conn, timer;
+  function status(t) { $('st').textContent = t; }
+  function connect() {
+    var code = $('c').value.replace(/\D/g, '');
+    if (code.length !== 6) return status('O código tem 6 números');
+    if (typeof Peer !== 'function') return status('Sem internet: recarregue a página');
+    clearTimeout(timer);
+    if (peer) peer.destroy();
+    status('Conectando…');
+    var p = peer = new Peer();
+    function retry(t) {
+      if (p !== peer) return;
+      status(t);
+      clearTimeout(timer);
+      timer = setTimeout(connect, 4000);
+    }
+    p.on('open', function () {
+      conn = p.connect('tv90remote-' + code);
+      conn.on('open', function () { clearTimeout(timer); try { localStorage.setItem('tvr_remote', code); } catch (e) {} });
+      conn.on('data', function (m) { status(m.st); });
+      conn.on('close', function () { retry('Reconectando…'); });
+    });
+    p.on('error', function () { retry('TV não encontrada, tentando…'); });
+    timer = setTimeout(connect, 12000);
+  }
+  $('go').onclick = connect;
+  document.querySelectorAll('[data-c]').forEach(function (b) {
+    b.onclick = function () {
+      if (conn && conn.open) { conn.send(b.dataset.c); if (navigator.vibrate) navigator.vibrate(15); }
+      else status('Não conectado');
+    };
+  });
+  var saved = new URLSearchParams(location.search).get('c');
+  try { saved = saved || localStorage.getItem('tvr_remote'); } catch (e) {}
+  if (saved) { $('c').value = saved; connect(); }
+})();
+</script>
+</body>
+</html>
