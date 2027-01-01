@@ -51,7 +51,7 @@
     if (location.protocol === 'file:') return;
     load('qrcodejs/1.0.0/qrcode.min.js', function () {
       el('tvr-qr').innerHTML = '';
-      new QRCode(el('tvr-qr'), { text: new URL('controle.html?c=' + code, location.href).href, width: 180, height: 180 });
+      new QRCode(el('tvr-qr'), { text: new URL('controle.html?v=8&c=' + code, location.href).href, width: 180, height: 180 });
     });
   }
 
