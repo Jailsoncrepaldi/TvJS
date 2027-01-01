@@ -27,7 +27,7 @@
   menu.appendChild(btn);
   document.body.append(menu, box);
 
-  function cheia() { return !!document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches; }
+  function cheia() { return !!document.fullscreenElement || document.body.classList.contains('tela-cheia') || matchMedia('(display-mode: fullscreen)').matches; }
   function esconde() { clearTimeout(timer); menu.classList.add('oculto'); }
   function mostra() {
     if (cheia()) { esconde(); box.style.display = 'none'; return; }
@@ -58,7 +58,20 @@
   function key(k) { (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }
   var BTN = { power: 'btnLiga', volup: 'btnVolMais', voldown: 'btnVolMenos', menu: 'btnMenu', info: 'btnInfo', chup: 'btnProx', chdown: 'btnAnt' };
   var KEYS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', ok: 'Enter', back: 'Escape', mute: 'm' };
+  // O navegador não deixa um comando remoto abrir a tela cheia real:
+  // sem isso, a TV apenas ocupa a janela toda (classe "tela-cheia").
+  function janela(on) { document.body.classList.toggle('tela-cheia', on); mostra(); window.dispatchEvent(new Event('resize')); }
+  function tela() {
+    if (document.fullscreenElement) return document.exitFullscreen();
+    if (document.body.classList.contains('tela-cheia')) return janela(false);
+    janela(true);
+    var p = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+    if (p && p.catch) p.catch(function () {});
+  }
+  var sair = el('btnSairTela');
+  if (sair) { var original = sair.onclick; sair.onclick = function (e) { if (!document.fullscreenElement && document.body.classList.contains('tela-cheia')) janela(false); else if (original) original.call(sair, e); }; }
   function run(c) {
+    if (c === 'full') return tela();
     if (BTN[c]) click(BTN[c]);
     else if (KEYS[c]) key(KEYS[c]);
     else if (/^[0-9]$/.test(c)) key(c);
