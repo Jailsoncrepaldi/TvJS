@@ -177,13 +177,53 @@ body.tv-real #yt.tocando{opacity:1}
 <script>
 "use strict";
 var CANAIS = [], IPTV = [];
+
+/* Canal só ao vivo: canal com soAoVivo: true e liveCanal (ID ou
+   URL do canal) só aparece na lista quando a live estiver no ar.
+   Quem tem liveCanal sem soAoVivo continua sempre na lista, e
+   entra na categoria "Ao vivo agora" quando estiver transmitindo.
+   A conferencia roda ao abrir e a cada 2 minutos. */
+function extrairIdCanal(valor){
+  if (!valor) return valor;
+  var m = String(valor).match(/UC[A-Za-z0-9_-]{22}/);
+  return m ? m[0] : valor;
+}
+function canalVisivel(c){ return !c.soAoVivo || c._aoVivo === true; }
+var filaAoVivo = 0;
+function verificarCanaisAoVivo(){
+  var todos = CANAIS.concat(IPTV).filter(function(c){ return c.liveCanal; });
+  var lote = todos.slice(filaAoVivo, filaAoVivo + 25);
+  filaAoVivo = filaAoVivo + 25 >= todos.length ? 0 : filaAoVivo + 25;
+  lote.forEach(function(c){
+    if (!c.liveCanal) return;
+    fetch("https://www.youtube.com/oembed?url=" +
+          encodeURIComponent("https://www.youtube.com/channel/" +
+            c.liveCanal + "/live") + "&format=json")
+      .then(function(r){ return r.ok; })
+      .catch(function(){ return false; })
+      .then(function(aoVivo){
+        if (c._aoVivo === aoVivo) return;
+        var atual = null;
+        try { atual = canalAtual(); } catch(e){}
+        c._aoVivo = aoVivo;
+        var lista = todosCanais();
+        if (atual && lista.indexOf(atual) >= 0)
+          indiceCanal = lista.indexOf(atual);
+        else if (atual && atual === c && !aoVivo && ligada) {
+          indiceCanal = 0; sintonizar();
+        }
+        if (window.__btvRedesenhar) window.__btvRedesenhar();
+      });
+  });
+}
 function registrarCanal(c) {
+  c.liveCanal = extrairIdCanal(c.liveCanal);
   (c.programas || []).forEach(function(p){
     p.videos = (p.videos || []).filter(function(v){
       return !(v.titulo === "NA" && v.duracao === 0); });
   });
   c.iptv = false; CANAIS.push(c); }
-function registrarIPTV(lista) { lista.forEach(function(c){ c.iptv = true; IPTV.push(c); }); }
+function registrarIPTV(lista) { lista.forEach(function(c){ c.liveCanal = extrairIdCanal(c.liveCanal); c.iptv = true; IPTV.push(c); }); }
 var $ = function(id){ return document.getElementById(id); };
 var debug = false; /* modo debug: desligado por padrao; ligado, a informacao mostra tapa-buraco e detalhes de adm */
 var infoAtual = { programa: "", tapa: false };
@@ -212,7 +252,7 @@ var EPOCAS = [
   { id:"anos 90", nome:"Anos 90" }, { id:"anos 2000", nome:"Anos 2000" }
 ];
 function todosCanais() {
-  return CANAIS.concat(IPTV).sort(function(a,b){
+  return CANAIS.concat(IPTV).filter(canalVisivel).sort(function(a,b){
     return (a.numero == null ? 999 : a.numero) - (b.numero == null ? 999 : b.numero);
   });
 }
@@ -1415,6 +1455,8 @@ $("escudo").addEventListener("click", mostrarBarra);
        (no HTML) e so vira "TV desligada" quando o
        carregamento termina, pelo desligar() acima. */
     mostrarBarra();
+    verificarCanaisAoVivo();
+    setInterval(verificarCanaisAoVivo, 15000);
   });
 })();
 </script>
@@ -1565,6 +1607,7 @@ body.painel-aberto #osd{left:auto;right:26px;text-align:right;width:min(60vw,640
   try{favoritos=JSON.parse(localStorage.getItem("tv-btv-favoritos")||"{}");}catch(e){}
   function chaveFav(c){return c.numero+"|"+c.nome;}
   var cats=[
+    {id:"aovivoagora",nome:"🔴 Ao vivo agora",teste:function(c){return c._aoVivo===true;}},
     {id:"todos",nome:"📺 Todos",teste:function(c){return true;}},
     {id:"fav",nome:"⭐ Favoritos",teste:function(c){return !!favoritos[chaveFav(c)];}},
     {id:"meus",nome:"🎞 Meus canais",teste:function(c){return !c.iptv;}},
@@ -1632,6 +1675,7 @@ body.painel-aberto #osd{left:auto;right:26px;text-align:right;width:min(60vw,640
     topo.textContent=atual?(atual.numero+" · "+atual.nome):"";
   }
   buscaEl.addEventListener("input",desenhar);
+  window.__btvRedesenhar=function(){desenharCats();desenhar();};
   var btnRec=document.getElementById("btnRecolher");
   function alternarLista(){
     var aberto=document.body.classList.toggle("painel-aberto");
