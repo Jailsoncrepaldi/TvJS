@@ -18,8 +18,7 @@
     'body.painel-aberto #tvr-menu{top:76px}' +
     '#tvr-menu.oculto{opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}' +
     '#tvr-menu #btnSkins{position:static!important}' +
-    'body.tvr-cheia #barra,body.tvr-cheia #faixaTopo{display:none!important}' +
-    'html body.tvr-cheia #tela{top:0!important;left:0!important;right:0!important;width:100%!important}';
+    '#menu [data-acao]:focus{outline:3px solid #39ff6a}';
   document.head.appendChild(css);
   var menu = document.createElement('div'), skins = el('btnSkins'), timer;
   menu.id = 'tvr-menu';
@@ -29,7 +28,7 @@
   menu.appendChild(btn);
   document.body.append(menu, box);
 
-  function cheia() { return !!document.fullscreenElement || document.body.classList.contains('tela-cheia') || matchMedia('(display-mode: fullscreen)').matches; }
+  function cheia() { return !!document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches; }
   function esconde() { clearTimeout(timer); menu.classList.add('oculto'); }
   function mostra() {
     if (cheia()) { esconde(); box.style.display = 'none'; return; }
@@ -60,20 +59,33 @@
   function key(k) { (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }
   var BTN = { power: 'btnLiga', volup: 'btnVolMais', voldown: 'btnVolMenos', menu: 'btnMenu', info: 'btnInfo', chup: 'btnProx', chdown: 'btnAnt' };
   var KEYS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', ok: 'Enter', back: 'Escape', mute: 'm' };
-  // O navegador não deixa um comando remoto abrir a tela cheia real:
-  // sem isso, a TV apenas ocupa a janela toda (classe "tela-cheia").
-  function janela(on) { ['tela-cheia', 'tvr-cheia', 'btv-tela-cheia'].forEach(function (n) { document.body.classList.toggle(n, on); }); mostra(); window.dispatchEvent(new Event('resize')); }
-  function tela() {
-    if (document.fullscreenElement) return document.exitFullscreen();
-    if (document.body.classList.contains('tela-cheia')) return janela(false);
-    janela(true);
-    var p = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
-    if (p && p.catch) p.catch(function () {});
+  // Com o menu aberto, setas, CH e VOL navegam nele em vez de mexer na TV.
+  var NAV = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', chup: 'ArrowUp', chdown: 'ArrowDown', volup: 'ArrowRight', voldown: 'ArrowLeft' };
+  function move(m, k) {
+    var it = Array.prototype.slice.call(m.querySelectorAll('[data-acao]'));
+    if (!it.length) return;
+    var i = it.indexOf(document.activeElement), g = m.querySelector('.grade');
+    var cols = g ? getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length || 1 : 1;
+    var passo = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[k];
+    i = i < 0 ? 0 : Math.max(0, Math.min(it.length - 1, i + passo));
+    it[i].focus();
+    it[i].scrollIntoView({ block: 'nearest' });
   }
-  var sair = el('btnSairTela');
-  if (sair) { var original = sair.onclick; sair.onclick = function (e) { if (!document.fullscreenElement && document.body.classList.contains('tela-cheia')) janela(false); else if (original) original.call(sair, e); }; }
+  function noMenu(c) {
+    var m = el('menu');
+    if (!m || !m.classList.contains('aberto')) return false;
+    if (NAV.hasOwnProperty(c)) { move(m, NAV[c]); return true; }
+    if (c === 'ok') {
+      var f = document.activeElement;
+      if (f && m.contains(f) && f.dataset.acao) acaoMenu(f.dataset.acao, f.dataset);
+      else { var i = m.querySelector('[data-acao]'); if (i) i.focus(); }
+      return true;
+    }
+    if (c === 'back') { fecharMenu(); return true; }
+    return false;
+  }
   function run(c) {
-    if (c === 'full') return tela();
+    if (noMenu(c)) return;
     var SKINS = { 'skin:normal': ['index.html', 'normal'], 'skin:nostalgica': ['tv-skin90.html', 'nostalgica'], 'skin:btv': ['tv-SkinBTV.html', 'btv'] };
     if (SKINS.hasOwnProperty(c)) {
       try { localStorage.setItem('tv-skin-escolhida', SKINS[c][1]); } catch (e) {}
