@@ -261,7 +261,9 @@ function osdInfo(texto) {
 }
 function mostrarInformacao() {
   var canal = canalAtual();
-  var texto = infoAtual.programa || "Sem programa no ar";
+  var canalInfo = canalAtual();
+  var texto = canalInfo && canalInfo.iptv ? "Canal IPTV — sem grade de programação"
+    : (infoAtual.programa || "Sem programa no ar");
   if (debug && infoAtual.tapa) texto += " (tapa-buraco)";
   osd(canal, texto);
   osdInfo(texto.toUpperCase());
@@ -722,7 +724,8 @@ function tocarYouTube(video, ponto, aoTerminar, canal, programa, aoTocar, ehTapa
    tentada, para nao voltar para ela em circulo. */
 function tocarIPTV(canal, tentativa, reserva) {
   tentativa = tentativa || 0;
-  parar(); sequencia = null; osd(canal, "Ao vivo · IPTV");
+  parar(); sequencia = null; infoAtual = { programa: "", tapa: false };
+  osd(canal, "Ao vivo · IPTV");
   if (canal.youtube && !reserva) {
     var caiu = false;
     function cairParaReserva() {
