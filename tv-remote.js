@@ -10,11 +10,37 @@
   var btn = document.createElement('button'), box = document.createElement('div');
   btn.textContent = '📱 Controle';
   btn.style.cssText = 'position:fixed;right:12px;top:12px;z-index:9999;padding:8px 12px;border-radius:10px;border:1px solid #555;background:#16181c;color:#fff;cursor:pointer';
-  box.style.cssText = 'position:fixed;right:12px;top:56px;z-index:9999;display:none;width:230px;padding:14px;border-radius:14px;background:#fff;color:#111;text-align:center;font:14px system-ui';
+  box.style.cssText = 'position:fixed;right:12px;top:70px;z-index:9999;display:none;width:230px;padding:14px;border-radius:14px;background:#fff;color:#111;text-align:center;font:14px system-ui';
   box.innerHTML = '<div id="tvr-qr" style="display:flex;justify-content:center"></div><p>Código:</p><b style="font-size:32px;letter-spacing:4px" id="tvr-code"></b><p id="tvr-st">Conectando…</p>';
-  document.body.append(btn, box);
-  btn.onclick = function (e) { e.stopPropagation(); box.style.display = box.style.display === 'none' ? 'block' : 'none'; };
-  document.addEventListener('fullscreenchange', function () { var f = !!document.fullscreenElement; btn.hidden = f; if (f) box.style.display = 'none'; });
+  // menu do canto: Skins + Controle
+  var css = document.createElement('style');
+  css.textContent = '#tvr-menu{position:fixed;top:14px;right:14px;z-index:80;display:flex;gap:8px;transition:opacity .25s}' +
+    'body.painel-aberto #tvr-menu{top:76px}' +
+    '#tvr-menu.oculto{opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}' +
+    '#tvr-menu #btnSkins{position:static!important}';
+  document.head.appendChild(css);
+  var menu = document.createElement('div'), skins = el('btnSkins'), timer;
+  menu.id = 'tvr-menu';
+  if (skins) { btn.style.cssText = ''; btn.className = 'tvr-btn'; var cs = getComputedStyle(skins);
+    ['font', 'color', 'background', 'border', 'borderRadius', 'padding', 'cursor'].forEach(function (p) { btn.style[p] = cs[p]; });
+    menu.appendChild(skins); }
+  menu.appendChild(btn);
+  document.body.append(menu, box);
+
+  function cheia() { return !!document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches; }
+  function esconde() { clearTimeout(timer); menu.classList.add('oculto'); }
+  function mostra() {
+    if (cheia()) { esconde(); box.style.display = 'none'; return; }
+    menu.classList.remove('oculto');
+    clearTimeout(timer);
+    timer = setTimeout(function () { if (!menu.matches(':hover')) esconde(); else mostra(); }, 3500);
+  }
+  ['mousemove', 'touchstart', 'focusin'].forEach(function (ev) { document.addEventListener(ev, mostra, { passive: true }); });
+  document.documentElement.addEventListener('mouseleave', esconde);
+  document.addEventListener('fullscreenchange', mostra);
+  window.addEventListener('resize', mostra);
+  btn.onclick = function (e) { e.stopPropagation(); box.style.top = (menu.getBoundingClientRect().bottom + 8) + 'px'; box.style.display = box.style.display === 'none' ? 'block' : 'none'; };
+  mostra();
   function el(id) { return document.getElementById(id); }
   function status(t) { el('tvr-st').textContent = t; }
 
@@ -58,7 +84,7 @@
     peer.on('open', function () { tries = 0; drawCode(); status('Pronto para parear'); });
     peer.on('connection', function (c) {
       conns.push(c);
-      c.on('open', function () { status('Celular conectado'); push(true); });
+      c.on('open', function () { status('Celular conectado'); box.style.display = 'none'; push(true); });
       c.on('data', function (m) { if (typeof m === 'string') { run(m); setTimeout(push, 150); } });
       c.on('close', function () { conns = conns.filter(function (x) { return x !== c; }); if (!conns.length) status('Pronto para parear'); });
     });
